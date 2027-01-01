@@ -12,7 +12,9 @@ This repository is the **deterministic core** of STRATEGOS, extracted for review
 
 ## Demo
 
-Vídeo da demo em breve.
+[![Prévia animada da demo do STRATEGOS — clique para assistir ao vídeo completo](docs/demo.gif)](https://github.com/lucasdmcoelho-byte/strategos-core/raw/main/docs/demo.mp4)
+
+A demonstração mostra o STRATEGOS conferindo limites de risco, validando planos e registrando decisões; os dados são sintéticos e o sistema não envia ordens.
 
 ## Why it exists
 

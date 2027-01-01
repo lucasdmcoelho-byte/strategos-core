@@ -10,6 +10,10 @@ This repository is the **deterministic core** of STRATEGOS, extracted for review
 
 [Leia em português](README.pt-BR.md)
 
+## Demo
+
+Vídeo da demo em breve.
+
 ## Why it exists
 
 Language models are good at reading context and organizing intent. They are not a reliable place to compute money. Floating-point rounding, silently accepted bad input, duplicated messages and lost history are exactly the failures you cannot afford in a financial record.
@@ -51,7 +55,7 @@ flowchart LR
 Requires Python 3.11 or newer. No third-party dependencies.
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/lucasdmcoelho-byte/strategos-core.git
 cd strategos-core
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -104,7 +108,7 @@ See [DECISIONS.md](DECISIONS.md) for the reasoning behind the main choices.
 
 ## License
 
-MIT, suggested. The license is the author's choice and should be confirmed before publishing. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 

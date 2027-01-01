@@ -10,6 +10,10 @@ Este repositório é o **núcleo determinístico** do STRATEGOS, separado para a
 
 [Read in English](README.md)
 
+## Demo
+
+Vídeo da demo em breve.
+
 ## Por que existe
 
 Modelos de linguagem são bons em ler contexto e organizar intenção. Não são um lugar confiável para calcular dinheiro. Arredondamento de ponto flutuante, entrada inválida aceita em silêncio, mensagem duplicada e histórico perdido são justamente as falhas que um registro financeiro não pode ter.
@@ -51,7 +55,7 @@ flowchart LR
 Precisa de Python 3.11 ou mais novo. Não tem dependência externa.
 
 ```bash
-git clone <url-do-repositorio>
+git clone https://github.com/lucasdmcoelho-byte/strategos-core.git
 cd strategos-core
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -82,7 +86,7 @@ As decisões de projeto estão em [DECISIONS.md](DECISIONS.md).
 
 ## Licença
 
-MIT, como sugestão. A licença é escolha do autor e deve ser confirmada antes de publicar. Veja [LICENSE](LICENSE).
+MIT. Veja [LICENSE](LICENSE).
 
 ## Autor
 

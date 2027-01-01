@@ -40,96 +40,96 @@ def _amounts(result, calculation):
     if calculation is None:
         return
     for key, value in (
-        ('bruto', calculation.B), ('custos', calculation.C), ('apos_custos', calculation.N),
-        ('provisao', calculation.delta_T), ('apos_provisao', calculation.L),
+        ('gross', calculation.B), ('costs', calculation.C), ('after_costs', calculation.N),
+        ('provision', calculation.delta_T), ('after_provision', calculation.L),
     ):
         result[key] = _wire(value)
-    result['quantidade_calculada'] = calculation.quantity
+    result['calculated_quantity'] = calculation.quantity
     if calculation.reason:
-        result['motivos'].append(calculation.reason)
+        result['reasons'].append(calculation.reason)
 
 
 def calculate(profile, strategic_scenario, data):
-    mode = data['modalidade']
+    mode = data['calculation_mode']
     reasons = []
-    result = dict(cenario_id=data['cenario_id'], modalidade=mode, versao=SCHEMA_VERSION,
-                  moeda='BRL', unidade_preco='BRL/acao', lado=strategic_scenario['lado'], configuracoes=[],
-                  premissas_utilizadas={}, status='INDETERMINADO', motivos=reasons)
+    result = dict(scenario_id=data['scenario_id'], calculation_mode=mode, version=SCHEMA_VERSION,
+                  currency='BRL', price_unit='BRL/share', side=strategic_scenario['side'], configurations=[],
+                  premises_used={}, status='UNDETERMINED', reasons=reasons)
     if profile is None:
-        reasons.append('CONFIGURACAO_PENDENTE:PERFIL_LOCAL')
-    if strategic_scenario['lado'] == 'neutro':
-        reasons.append('DADOS_INSUFICIENTES:DIRECAO')
+        reasons.append('PENDING_CONFIGURATION:LOCAL_PROFILE')
+    if strategic_scenario['side'] == 'neutral':
+        reasons.append('INSUFFICIENT_DATA:DIRECTION')
 
     required = {
-        'quantidade': ('entrada', 'saida', 'quantidade'),
-        'objetivo': ('entrada', 'saida', 'objetivo'),
-        'deslocamento': ('entrada', 'quantidade', 'objetivo'),
-        'risco': ('entrada', 'saida_adversa'),
-        'capital': ('entrada', 'saida'),
+        'quantity': ('entry', 'exit', 'quantity'),
+        'objective': ('entry', 'exit', 'objective'),
+        'displacement': ('entry', 'quantity', 'objective'),
+        'risk': ('entry', 'adverse_exit'),
+        'capital': ('entry', 'exit'),
     }[mode]
-    reasons.extend(f'DADOS_INSUFICIENTES:{key.upper()}' for key in required if data.get(key) is None)
+    reasons.extend(f'INSUFFICIENT_DATA:{key.upper()}' for key in required if data.get(key) is None)
     if reasons:
         return result
 
     used = {key: data[key] for key in required}
     if mode == 'capital':
-        used.update({key: data[key] for key in ('saida_adversa', 'objetivo', 'selecionada')
+        used.update({key: data[key] for key in ('adverse_exit', 'objective', 'selected')
                      if data.get(key) is not None})
-    result['premissas_utilizadas'] = used
-    result['configuracoes'] = [profile.id, profile.instrument.id, profile.costs.id]
-    if profile.provision is not None and mode in {'objetivo', 'deslocamento', 'capital'}:
-        result['configuracoes'].append(profile.provision.id)
+    result['premises_used'] = used
+    result['configurations'] = [profile.id, profile.instrument.id, profile.costs.id]
+    if profile.provision is not None and mode in {'objective', 'displacement', 'capital'}:
+        result['configurations'].append(profile.provision.id)
 
     inputs = {key: Decimal(value) if isinstance(value, str) else value
               for key, value in used.items()}
-    entry = inputs['entrada']
+    entry = inputs['entry']
     calculation = None
     try:
-        scenario = Scenario(data['cenario_id'], profile.instrument, profile.costs,
-                            1 if strategic_scenario['lado'] == 'compra' else -1,
-                            entry, inputs.get('saida', entry))
-        if mode == 'quantidade':
-            calculation = by_quantity(scenario, inputs['quantidade'])
-            result['status'] = 'CALCULADO'
-        elif mode == 'objetivo':
-            solution = by_objective(scenario, inputs['objetivo'], provision=profile.provision)
-            result.update(status=solution.status, requerida=solution.required_quantity)
+        scenario = Scenario(data['scenario_id'], profile.instrument, profile.costs,
+                            1 if strategic_scenario['side'] == 'buy' else -1,
+                            entry, inputs.get('exit', entry))
+        if mode == 'quantity':
+            calculation = by_quantity(scenario, inputs['quantity'])
+            result['status'] = 'CALCULATED'
+        elif mode == 'objective':
+            solution = by_objective(scenario, inputs['objective'], provision=profile.provision)
+            result.update(status=solution.status, required=solution.required_quantity)
             calculation = solution.calculation
             if solution.reason:
                 reasons.append(solution.reason)
-        elif mode == 'deslocamento':
-            solution = by_displacement(scenario, inputs['quantidade'], inputs['objetivo'],
+        elif mode == 'displacement':
+            solution = by_displacement(scenario, inputs['quantity'], inputs['objective'],
                                        provision=profile.provision)
-            result.update(status=solution.status, deslocamento=_wire(solution.displacement),
-                          preco_saida=_wire(solution.exit_price))
+            result.update(status=solution.status, displacement=_wire(solution.displacement),
+                          exit_price=_wire(solution.exit_price))
             calculation = solution.calculation
             if solution.reason:
                 reasons.append(solution.reason)
-        elif mode == 'risco':
-            solution = by_risk(scenario, adverse_exit=inputs['saida_adversa'],
+        elif mode == 'risk':
+            solution = by_risk(scenario, adverse_exit=inputs['adverse_exit'],
                                trade_budget=profile.trade_budget, daily_budget=profile.daily_budget)
-            result.update(status=solution.status, quantidade_risco=solution.risk_quantity,
-                          perda_estimada=_wire(solution.estimated_loss))
+            result.update(status=solution.status, risk_quantity=solution.risk_quantity,
+                          estimated_loss=_wire(solution.estimated_loss))
             if solution.reason:
                 reasons.append(solution.reason)
         else:
             solution = by_capital(
                 scenario, exposure_budget=profile.exposure_budget,
                 margin_quantity_limit=profile.margin_quantity, liquidity_quantity_limit=profile.liquidity_quantity,
-                adverse_exit=inputs.get('saida_adversa'), trade_budget=profile.trade_budget,
-                daily_budget=profile.daily_budget, goal=inputs.get('objetivo'),
-                selected_quantity=inputs.get('selecionada'), provision=profile.provision,
+                adverse_exit=inputs.get('adverse_exit'), trade_budget=profile.trade_budget,
+                daily_budget=profile.daily_budget, goal=inputs.get('objective'),
+                selected_quantity=inputs.get('selected'), provision=profile.provision,
             )
-            result.update(status=solution.status, requerida=solution.required_quantity,
-                          admissivel=solution.admissible_quantity, selecionada=solution.selected_quantity,
-                          quantidade_risco=solution.risk_quantity, objetivo_status=solution.objective_status,
-                          selecao_status=solution.selection_status)
+            result.update(status=solution.status, required=solution.required_quantity,
+                          admissible=solution.admissible_quantity, selected=solution.selected_quantity,
+                          risk_quantity=solution.risk_quantity, objective_status=solution.objective_status,
+                          selection_status=solution.selection_status)
             reasons.extend(solution.reasons)
             if solution.objective_reason:
                 reasons.append(solution.objective_reason)
-            if solution.objective_status == 'META_INCOMPATIVEL':
+            if solution.objective_status == 'GOAL_INCOMPATIBLE':
                 reasons.append(solution.objective_status)
-            if solution.selection_status == 'QUANTIDADE_SELECIONADA_EXCEDENTE':
+            if solution.selection_status == 'SELECTED_QUANTITY_EXCESS':
                 reasons.append(solution.selection_status)
             calculation = solution.calculation
         _amounts(result, calculation)

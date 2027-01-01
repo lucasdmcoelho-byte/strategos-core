@@ -9,7 +9,7 @@ from test_reconciliation import AS_OF, DAY, START, LONG, PositionKey, movement, 
 
 
 def policy(**changes):
-    return replace(TaxPolicy('provisao', 'sintetica-v1', 'conta', DAY, D('.20'), (), (),
+    return replace(TaxPolicy('provision', 'sintetica-v1', 'conta', DAY, D('.20'), (), (),
                              coverage_complete=True), **changes)
 
 
@@ -40,8 +40,8 @@ class TaxTests(unittest.TestCase):
 
     def test_T14_confirmed_irrf_not_deducted_twice_and_actual_separate(self):
         ledger = Journal().append(*day_records(1, '100')).snapshot('conta', as_of=AS_OF)
-        base = policy(confirmed_irrf=(TaxEvidence('irrf', 'fonte', D(1)),),
-                      tax_reported=TaxEvidence('real', 'fonte-sintetica', D('22')))
+        base = policy(confirmed_irrf=(TaxEvidence('irrf', 'source', D(1)),),
+                      tax_reported=TaxEvidence('real', 'source-sintetica', D('22')))
         result = project_month(ledger, base)
         self.assertEqual((result.estimated_tax, result.irrf, result.additional_provision,
                           result.month_after_provision, result.days[0].for_target),
@@ -53,7 +53,7 @@ class TaxTests(unittest.TestCase):
 
     def test_documented_losses_only_and_unknown_basis(self):
         ledger = Journal().append(*day_records(1, '100')).snapshot('conta', as_of=AS_OF)
-        result = project_month(ledger, policy(documented_losses=(TaxEvidence('perda', 'origem-anterior', D(30)),)))
+        result = project_month(ledger, policy(documented_losses=(TaxEvidence('perda', 'origin-anterior', D(30)),)))
         self.assertEqual((result.taxable_base, result.estimated_tax), (D(70), D(14)))
         for configured in (policy(documented_losses=None), policy(rate=None), policy(coverage_complete=False)):
             result = project_month(ledger, configured)
@@ -87,9 +87,9 @@ class TaxTests(unittest.TestCase):
         self.assertIsNone(result.eligible_net)
 
     def test_unassociated_report_does_not_certify_month_at_zero(self):
-        report_only = report('sem-vinculo', 'reducao-a-conciliar', 100, '-20')
+        report_only = report('sem-link', 'reducao-a-conciliar', 100, '-20')
         ledger = Journal().append(report_only).snapshot('conta', as_of=AS_OF)
         result = project_month(ledger, policy())
         self.assertIsNone(result.net)
         self.assertIsNone(result.estimated_tax)
-        self.assertIn('VINCULO_ECONOMICO_PENDENTE', result.reasons)
+        self.assertIn('ECONOMIC_LINK_PENDING', result.reasons)

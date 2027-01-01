@@ -23,7 +23,7 @@ class QuantitySlice(unittest.TestCase):
                 self.assertEqual(display(r.N), shown)
                 self.assertIsNone(r.L)
                 self.assertIsNone(r.delta_T)
-                self.assertEqual(r.reason, 'CONFIGURACAO_PENDENTE:PROVISAO')
+                self.assertEqual(r.reason, 'PENDING_CONFIGURATION:PROVISION')
                 self.assertEqual(r.schema_version, 'strategos.core/1.0')
                 self.assertEqual(r.scenario_id, s.id)
                 self.assertEqual(r.config_ids, ('synthetic-instrument-v1', 'synthetic-cost-v1', None))

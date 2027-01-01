@@ -9,73 +9,73 @@ from .communication import OPERATIONS_VERSION, Session, _error, _reference, _tim
 from .radar import Radar, _FACTS
 
 
-_OPERATIONAL = _FACTS | {'INTENCAO'}
-_ORDER_IDENTITY = ('ativo', 'lado', 'posicao_id', 'operacao_id', 'efeito_posicao', 'intencao_id')
+_OPERATIONAL = _FACTS | {'INTENT'}
+_ORDER_IDENTITY = ('asset', 'side', 'position_id', 'operation_id', 'position_effect', 'intent_id')
 
 
 class OperationalSession(Session):
     def _plan_event(self, state, message, now):
         effects = super()._plan_event(state, message, now)
-        data = message['dados']
-        if message['tipo'] == 'INTENCAO' and 'calculo_id' in data:
-            identifier = data['calculo_id']
-            _reference(identifier, state.calculations, '$.dados.calculo_id')
+        data = message['data']
+        if message['type'] == 'INTENT' and 'calculation_id' in data:
+            identifier = data['calculation_id']
+            _reference(identifier, state.calculations, '$.data.calculation_id')
             source = state.events[identifier].message
-            if ((source['plano_id'], source['revisao_base'], source['dados']['cenario_id'])
-                    != (message['plano_id'], message['revisao_base'], data['cenario_id'])):
-                _error('REFERENCIA_INCOERENTE', '$.dados.calculo_id', 'Cálculo de outro plano, revisão ou cenário.')
+            if ((source['plan_id'], source['base_revision'], source['data']['scenario_id'])
+                    != (message['plan_id'], message['base_revision'], data['scenario_id'])):
+                _error('INCOHERENT_REFERENCE', '$.data.calculation_id', 'Calculation belongs to another plan, revision, or scenario.')
         return effects
 
     def _fact_event(self, state, message, correction):
-        kind, data = message['tipo'], message['dados']
+        kind, data = message['type'], message['data']
         if message['schema'] != OPERATIONS_VERSION:
-            _error('VERSAO_OPERACIONAL_EXIGIDA', '$.schema', 'Use o envelope operacional 1.2.')
+            _error('OPERATIONAL_VERSION_REQUIRED', '$.schema', 'Use the operational 1.2 envelope.')
         if correction:
-            if any(event.message.get('corrige') == correction['id'] for event in state.events.values()):
-                _error('CORRECAO_DESATUALIZADA', '$.corrige', 'Vincule a correção ao registro efetivo.')
-            key = 'posicao_id' if kind == 'ENCERRAMENTO_PL' else 'ordem_id'
+            if any(event.message.get('corrects') == correction['id'] for event in state.events.values()):
+                _error('STALE_CORRECTION', '$.corrects', 'Link the correction to the effective record.')
+            key = 'position_id' if kind == 'CLOSE_PNL' else 'order_id'
             immutable = {
-                'ORDEM': ('acao', *_ORDER_IDENTITY), 'FILL': ('fill_id',), 'ENCERRAMENTO_PL': ('fill_id',),
+                'ORDER': ('action', *_ORDER_IDENTITY), 'FILL': ('fill_id',), 'CLOSE_PNL': ('fill_id',),
             }[kind]
-            if message[key] != correction[key] or any(data.get(k) != correction['dados'].get(k) for k in immutable):
-                _error('CORRECAO_INCOERENTE', '$.corrige', 'A identidade e os vínculos do fato são imutáveis.')
+            if message[key] != correction[key] or any(data.get(k) != correction['data'].get(k) for k in immutable):
+                _error('INCOHERENT_CORRECTION', '$.corrects', 'Fact identity and links are immutable.')
 
-        if kind == 'ORDEM':
-            identifier = message['ordem_id']
-            if data['acao'] == 'registrar' and not correction:
+        if kind == 'ORDER':
+            identifier = message['order_id']
+            if data['action'] == 'register' and not correction:
                 if identifier in state.orders:
-                    _error('CONFLITO_DE_EVENTO', '$.ordem_id', 'Ordem já registrada.')
-                if 'intencao_id' in data:
-                    intent = _reference(data['intencao_id'], state.events, '$.dados.intencao_id').message
-                    if intent['tipo'] != 'INTENCAO' or intent['schema'] != OPERATIONS_VERSION:
-                        _error('REFERENCIA_INCOERENTE', '$.dados.intencao_id', 'Informe uma intenção operacional 1.2.')
+                    _error('EVENT_CONFLICT', '$.order_id', 'Order already recorded.')
+                if 'intent_id' in data:
+                    intent = _reference(data['intent_id'], state.events, '$.data.intent_id').message
+                    if intent['type'] != 'INTENT' or intent['schema'] != OPERATIONS_VERSION:
+                        _error('INCOHERENT_REFERENCE', '$.data.intent_id', 'Provide an operational 1.2 intent.')
                 state.orders.add(identifier)
             else:
-                _reference(identifier, state.orders, '$.ordem_id')
+                _reference(identifier, state.orders, '$.order_id')
         elif kind == 'FILL':
             identifier = data['fill_id']
             if identifier in state.fills and not correction:
-                _error('CONFLITO_DE_EVENTO', '$.dados.fill_id', 'Execução já registrada sob outro ID de mensagem.')
-            state.fills[identifier] = message['ordem_id']
+                _error('EVENT_CONFLICT', '$.data.fill_id', 'Fill already recorded under another message id.')
+            state.fills[identifier] = message['order_id']
         elif 'fill_id' in data and not correction:
-            if any(row.message['tipo'] == kind
-                   and row.message['dados'].get('fill_id') == data['fill_id'] for row in state.events.values()):
-                _error('CONFLITO_DE_EVENTO', '$.dados.fill_id', 'Resultado já vinculado a este FILL.')
-        return ('FATO_OPERACIONAL_CONFIRMADO',)
+            if any(row.message['type'] == kind
+                   and row.message['data'].get('fill_id') == data['fill_id'] for row in state.events.values()):
+                _error('EVENT_CONFLICT', '$.data.fill_id', 'Result already linked to this fill.')
+        return ('OPERATIONAL_FACT_CONFIRMED',)
 
-    def export_state(self, identifier, *, now, ativo=None, plano_id=None, **filters):
-        base = super().export_state(identifier, now=now, ativo=ativo, plano_id=plano_id, **filters)
-        base['dados']['operacional'] = self.operational_projection().export(ativo, plano_id)
+    def export_state(self, identifier, *, now, asset=None, plan_id=None, **filters):
+        base = super().export_state(identifier, now=now, asset=asset, plan_id=plan_id, **filters)
+        base['data']['operational'] = self.operational_projection().export(asset, plan_id)
         return validate(json.dumps(base, ensure_ascii=False))
 
     def operational_projection(self):
         events = [row.message for row in self._state.events.values()
-                  if row.message['schema'] == OPERATIONS_VERSION and row.message['tipo'] in _OPERATIONAL]
+                  if row.message['schema'] == OPERATIONS_VERSION and row.message['type'] in _OPERATIONAL]
         return _Projection(events, self._state.calculations)
 
 
 def _hour(event):
-    return event['dados'].get('horario', event['criado_em'])
+    return event['data'].get('timestamp', event['created_at'])
 
 
 @dataclass
@@ -90,39 +90,39 @@ class _Order:
     limit: str = field(init=False)
 
     def __post_init__(self):
-        self.total = self.message['dados']['quantidade']
-        self.limit = self.message['dados']['preco_limite']
+        self.total = self.message['data']['quantity']
+        self.limit = self.message['data']['limit_price']
 
     @property
     def data(self):
-        return self.message['dados']
+        return self.message['data']
 
     @property
     def admissible(self):
-        return self.calculation.get('admissivel') if self.calculation else None
+        return self.calculation.get('admissible') if self.calculation else None
 
     def export(self):
         pending = 0 if self.cancelled else max(0, self.total - self.executed)
         if self.cancelled:
-            status = 'CANCELADA'
+            status = 'CANCELLED'
         elif not pending:
-            status = 'EXECUTADA'
+            status = 'FILLED'
         elif self.cancellation_requested:
-            status = 'CANCELAMENTO_SOLICITADO'
+            status = 'CANCEL_REQUESTED'
         else:
-            status = 'PARCIAL' if self.executed else 'ENVIADA'
+            status = 'PARTIAL' if self.executed else 'SENT'
         intent = self.intent or {}
         data = self.data
         return {
-            'ordem_id': self.message['ordem_id'], 'operacao_id': data['operacao_id'],
-            'posicao_id': data['posicao_id'], 'ativo': data['ativo'], 'lado': data['lado'],
-            'efeito_posicao': data['efeito_posicao'], 'intencao_id': data.get('intencao_id'),
-            'plano_id': intent.get('plano_id'), 'revisao_base': intent.get('revisao_base'),
-            'horario': data['horario'], 'preco_limite': self.limit, 'estado': status,
-            'quantidade_total': self.total, 'quantidade_executada': self.executed,
-            'quantidade_pendente': pending, 'quantidade_admissivel': self.admissible,
-            'quantidade_requerida': (self.calculation or {}).get('requerida'),
-            'quantidade_selecionada': intent.get('dados', {}).get('quantidade'),
+            'order_id': self.message['order_id'], 'operation_id': data['operation_id'],
+            'position_id': data['position_id'], 'asset': data['asset'], 'side': data['side'],
+            'position_effect': data['position_effect'], 'intent_id': data.get('intent_id'),
+            'plan_id': intent.get('plan_id'), 'base_revision': intent.get('base_revision'),
+            'timestamp': data['timestamp'], 'limit_price': self.limit, 'state': status,
+            'total_quantity': self.total, 'executed_quantity': self.executed,
+            'pending_quantity': pending, 'admissible_quantity': self.admissible,
+            'required_quantity': (self.calculation or {}).get('required'),
+            'selected_quantity': intent.get('data', {}).get('quantity'),
         }
 
 
@@ -146,7 +146,7 @@ class _Position:
     def reduce(self, quantity, issues):
         remaining = self.open_quantity
         if quantity > remaining:
-            issues.append('REDUCAO_ACIMA_DA_POSICAO')
+            issues.append('REDUCTION_ABOVE_POSITION')
         self.reductions += min(quantity, remaining)
 
     def export(self, identifier):
@@ -159,21 +159,21 @@ class _Position:
         if self.open_quantity and (not self.reductions or len(self.prices) == 1):
             current_mean = display
         return {
-            'posicao_id': identifier, 'operacao_id': self.trade, 'ativo': self.asset, 'lado': self.side,
-            'estado': 'ABERTA' if self.open_quantity else 'ENCERRADA', 'quantidade_aberta': self.open_quantity,
-            'quantidade_entradas': self.entries, 'quantidade_reducoes': self.reductions,
-            'preco_medio_bruto_entradas': display, 'preco_medio_remanescente': current_mean,
-            'resultados_informados': self.reported,
+            'position_id': identifier, 'operation_id': self.trade, 'asset': self.asset, 'side': self.side,
+            'state': 'OPEN' if self.open_quantity else 'CLOSED', 'open_quantity': self.open_quantity,
+            'entry_quantity': self.entries, 'reduction_quantity': self.reductions,
+            'average_gross_entry_price': display, 'remaining_average_price': current_mean,
+            'reported_results': self.reported,
         }
 
 
 class _Projection:
     def __init__(self, source, calculations):
-        self.events = sorted(source, key=lambda event: _time(_hour(event), '$.horario'))
-        self.superseded = {event['corrige'] for event in source if 'corrige' in event}
+        self.events = sorted(source, key=lambda event: _time(_hour(event), '$.timestamp'))
+        self.superseded = {event['corrects'] for event in source if 'corrects' in event}
         effective = [event for event in self.events if event['id'] not in self.superseded]
-        self.intents = {event['id']: event for event in effective if event['tipo'] == 'INTENCAO'}
-        self.fills = {event['dados']['fill_id']: event for event in effective if event['tipo'] == 'FILL'}
+        self.intents = {event['id']: event for event in effective if event['type'] == 'INTENT'}
+        self.fills = {event['data']['fill_id']: event for event in effective if event['type'] == 'FILL'}
         self.orders = {}
         self.position_assets = {}
         self.positions = {}
@@ -182,112 +182,112 @@ class _Projection:
         self.openings = []
 
         for event in effective:
-            data = event['dados']
-            if event['tipo'] == 'ORDEM' and data['acao'] == 'registrar':
-                intent = self.intents.get(data.get('intencao_id'))
-                calculation = calculations.get(intent['dados'].get('calculo_id')) if intent else None
-                self.orders[event['ordem_id']] = _Order(event, intent, calculation)
-                self.position_assets.setdefault(data['posicao_id'], data['ativo'])
+            data = event['data']
+            if event['type'] == 'ORDER' and data['action'] == 'register':
+                intent = self.intents.get(data.get('intent_id'))
+                calculation = calculations.get(intent['data'].get('calculation_id')) if intent else None
+                self.orders[event['order_id']] = _Order(event, intent, calculation)
+                self.position_assets.setdefault(data['position_id'], data['asset'])
         for event in effective:
             issues = self.issues.setdefault(event['id'], [])
-            if event['tipo'] == 'ORDEM':
+            if event['type'] == 'ORDER':
                 self._order(event, issues)
-            elif event['tipo'] == 'FILL':
+            elif event['type'] == 'FILL':
                 self._fill(event, issues)
-            elif event['tipo'] == 'ENCERRAMENTO_PL':
+            elif event['type'] == 'CLOSE_PNL':
                 self._close(event, issues)
 
     def _order(self, event, issues):
-        data = event['dados']
-        order = self.orders[event['ordem_id']]
-        action = data['acao']
-        if action == 'registrar':
+        data = event['data']
+        order = self.orders[event['order_id']]
+        action = data['action']
+        if action == 'register':
             if order.intent:
-                intended = order.intent['dados']
-                if _time(data['horario'], '$.horario') < _time(order.intent['criado_em'], '$.criado_em'):
-                    issues.append('ORDEM_ANTERIOR_A_INTENCAO')
-                if any(data[key] != intended[key] for key in ('ativo', 'lado', 'quantidade')) or (
-                    Decimal(data['preco_limite']) != Decimal(intended['preco_limite'])
+                intended = order.intent['data']
+                if _time(data['timestamp'], '$.timestamp') < _time(order.intent['created_at'], '$.created_at'):
+                    issues.append('ORDER_BEFORE_INTENT')
+                if any(data[key] != intended[key] for key in ('asset', 'side', 'quantity')) or (
+                    Decimal(data['limit_price']) != Decimal(intended['limit_price'])
                 ):
-                    issues.append('ORDEM_DIVERGENTE_DA_INTENCAO')
+                    issues.append('ORDER_INTENT_MISMATCH')
             return
-        if _time(data['horario'], '$.horario') < _time(order.data['horario'], '$.horario'):
-            issues.append('ATUALIZACAO_ANTERIOR_A_ORDEM')
+        if _time(data['timestamp'], '$.timestamp') < _time(order.data['timestamp'], '$.timestamp'):
+            issues.append('UPDATE_BEFORE_ORDER')
             return
         if order.cancelled:
-            issues.append('ATUALIZACAO_APOS_CANCELAMENTO')
+            issues.append('UPDATE_AFTER_CANCEL')
             return
         if order.executed >= order.total:
-            issues.append('ATUALIZACAO_COM_ORDEM_EXECUTADA')
+            issues.append('UPDATE_ON_FILLED_ORDER')
             return
-        if action == 'cancelar':
+        if action == 'cancel':
             order.cancelled = True
-        elif action == 'solicitar_cancelamento':
+        elif action == 'request_cancel':
             order.cancellation_requested = True
         else:
-            order.total = data.get('quantidade', order.total)
-            order.limit = data.get('preco_limite', order.limit)
+            order.total = data.get('quantity', order.total)
+            order.limit = data.get('limit_price', order.limit)
             if order.total < order.executed:
-                issues.append('ALTERACAO_ABAIXO_DA_EXECUCAO')
+                issues.append('AMENDMENT_BELOW_EXECUTED')
 
     def _fill(self, event, issues):
-        order = self.orders.get(event['ordem_id'])
+        order = self.orders.get(event['order_id'])
         if order is None:
-            issues.append('ORDEM_AINDA_NAO_REGISTRADA')
+            issues.append('ORDER_NOT_YET_RECORDED')
             return
-        order_data, data = order.data, event['dados']
-        quantity = data['quantidade']
-        price = Decimal(data['preco']) if data['preco'] is not None else None
+        order_data, data = order.data, event['data']
+        quantity = data['quantity']
+        price = Decimal(data['price']) if data['price'] is not None else None
         limit = Decimal(order.limit)
-        if _time(data['horario'], '$.horario') < _time(order_data['horario'], '$.horario'):
-            issues.append('EXECUCAO_ANTERIOR_A_ORDEM')
+        if _time(data['timestamp'], '$.timestamp') < _time(order_data['timestamp'], '$.timestamp'):
+            issues.append('FILL_BEFORE_ORDER')
         if order.cancelled:
-            issues.append('EXECUCAO_APOS_CANCELAMENTO')
+            issues.append('FILL_AFTER_CANCEL')
         order.executed += quantity
         if order.executed > order.total:
-            issues.append('EXECUCAO_ACIMA_DA_ORDEM')
+            issues.append('FILL_ABOVE_ORDER')
         if price is None:
-            issues.append('PRECO_EXECUCAO_DESCONHECIDO')
-        elif (order_data['lado'] == 'compra' and price > limit) or (order_data['lado'] == 'venda' and price < limit):
-            issues.append('PRECO_FORA_DO_LIMITE_DA_ORDEM')
+            issues.append('UNKNOWN_FILL_PRICE')
+        elif (order_data['side'] == 'buy' and price > limit) or (order_data['side'] == 'sell' and price < limit):
+            issues.append('PRICE_OUTSIDE_ORDER_LIMIT')
 
-        position_id = order_data['posicao_id']
-        side = order_data['lado']
-        effect = order_data['efeito_posicao']
+        position_id = order_data['position_id']
+        side = order_data['side']
+        effect = order_data['position_effect']
         position = self.positions.get(position_id)
-        if effect != 'reduzir' and order.intent:
+        if effect != 'reduce' and order.intent:
             identifier = order.intent['id']
             total = self.intent_entries.get(identifier, 0) + quantity
             self.intent_entries[identifier] = total
-            if total > order.intent['dados']['quantidade']:
-                issues.append('EXECUCAO_ACIMA_DA_SELECIONADA')
+            if total > order.intent['data']['quantity']:
+                issues.append('FILL_ABOVE_SELECTED')
             if order.admissible is not None and total > order.admissible:
-                issues.append('EXECUCAO_ACIMA_DA_ADMISSIVEL')
+                issues.append('FILL_ABOVE_ADMISSIBLE')
         if position is None:
-            if effect == 'reduzir':
-                issues.append('REDUCAO_SEM_POSICAO')
+            if effect == 'reduce':
+                issues.append('REDUCTION_WITHOUT_POSITION')
                 return
-            if effect == 'aumentar':
-                issues.append('AUMENTO_SEM_POSICAO_ANTERIOR')
-            position = _Position(order_data['ativo'], order_data['operacao_id'], side)
+            if effect == 'increase':
+                issues.append('INCREASE_WITHOUT_PRIOR_POSITION')
+            position = _Position(order_data['asset'], order_data['operation_id'], side)
             self.positions[position_id] = position
         expected_side = position.side
-        if effect == 'reduzir':
-            expected_side = 'venda' if position.side == 'compra' else 'compra'
-        if (position.asset, position.trade, expected_side) != (order_data['ativo'], order_data['operacao_id'], side):
-            issues.append('EXECUCAO_INCOERENTE_COM_POSICAO')
+        if effect == 'reduce':
+            expected_side = 'sell' if position.side == 'buy' else 'buy'
+        if (position.asset, position.trade, expected_side) != (order_data['asset'], order_data['operation_id'], side):
+            issues.append('FILL_INCOHERENT_WITH_POSITION')
             return
-        if effect == 'reduzir':
+        if effect == 'reduce':
             position.reduce(quantity, issues)
         else:
             if position.open_quantity == 0:
-                self.openings.append((event['id'], order_data['ativo'], position_id,
-                                      _time(_hour(event), '$.horario')))
+                self.openings.append((event['id'], order_data['asset'], position_id,
+                                      _time(_hour(event), '$.timestamp')))
             if position.entries and position.open_quantity == 0:
-                issues.append('REABERTURA_MESMA_POSICAO')
-            elif effect == 'abrir' and position.entry_orders and event['ordem_id'] not in position.entry_orders:
-                issues.append('ABERTURA_EM_POSICAO_EXISTENTE')
-            position.entry_orders.add(event['ordem_id'])
+                issues.append('REOPEN_SAME_POSITION')
+            elif effect == 'open' and position.entry_orders and event['order_id'] not in position.entry_orders:
+                issues.append('OPEN_ON_EXISTING_POSITION')
+            position.entry_orders.add(event['order_id'])
             position.entries += quantity
             if price is None:
                 position.unknown_prices = True
@@ -296,66 +296,66 @@ class _Projection:
                 position.prices.add(price)
 
     def _close(self, event, issues):
-        data = event['dados']
-        position = self.positions.get(event['posicao_id'])
+        data = event['data']
+        position = self.positions.get(event['position_id'])
         if position is None:
-            issues.append('ENCERRAMENTO_SEM_POSICAO')
+            issues.append('EXIT_WITHOUT_POSITION')
             return
         exit_price = None
         if 'fill_id' in data:
             linked = self.fills.get(data['fill_id'])
-            owner = self.orders.get(linked['ordem_id']) if linked else None
+            owner = self.orders.get(linked['order_id']) if linked else None
             if owner is None:
-                issues.append('FILL_REFERENCIADO_NAO_CONCILIADO')
-            elif owner.data['posicao_id'] != event['posicao_id'] or owner.data['efeito_posicao'] != 'reduzir':
-                issues.append('FILL_REFERENCIADO_INCOERENTE')
+                issues.append('REFERENCED_FILL_UNRECONCILED')
+            elif owner.data['position_id'] != event['position_id'] or owner.data['position_effect'] != 'reduce':
+                issues.append('REFERENCED_FILL_INCOHERENT')
             else:
-                exit_price = linked['dados']['preco']
-                if linked['dados']['quantidade'] != data['quantidade']:
-                    issues.append('RESULTADO_INCOMPATIVEL_COM_QUANTIDADE_DO_FILL')
-                if _time(_hour(linked), '$.horario') > _time(_hour(event), '$.horario'):
-                    issues.append('RESULTADO_ANTERIOR_A_EXECUCAO')
+                exit_price = linked['data']['price']
+                if linked['data']['quantity'] != data['quantity']:
+                    issues.append('RESULT_INCOMPATIBLE_WITH_FILL_QUANTITY')
+                if _time(_hour(linked), '$.timestamp') > _time(_hour(event), '$.timestamp'):
+                    issues.append('RESULT_BEFORE_FILL')
         else:
-            position.reduce(data['quantidade'], issues)
+            position.reduce(data['quantity'], issues)
         position.reported.append({
-            'mensagem_id': event['id'], 'horario': data['horario'], 'quantidade': data['quantidade'],
-            'pl': data['pl'], 'base': data['base'], 'moeda': data['moeda'], 'fill_id': data.get('fill_id'),
-            'preco_saida': exit_price,
+            'message_id': event['id'], 'timestamp': data['timestamp'], 'quantity': data['quantity'],
+            'pnl': data['pnl'], 'base': data['base'], 'currency': data['currency'], 'fill_id': data.get('fill_id'),
+            'exit_price': exit_price,
         })
 
     def export(self, asset, plan):
         matching_intents = {key for key, intent in self.intents.items()
-                            if (asset is None or intent['dados']['ativo'] == asset)
-                            and (plan is None or intent['plano_id'] == plan)}
-        linked_positions = {row.data['posicao_id'] for row in self.orders.values()
-                            if row.data.get('intencao_id') in matching_intents}
+                            if (asset is None or intent['data']['asset'] == asset)
+                            and (plan is None or intent['plan_id'] == plan)}
+        linked_positions = {row.data['position_id'] for row in self.orders.values()
+                            if row.data.get('intent_id') in matching_intents}
         orders = {key: row for key, row in self.orders.items()
-                  if (asset is None or row.data['ativo'] == asset)
-                  and (plan is None or row.data['posicao_id'] in linked_positions)}
-        position_ids = {row.data['posicao_id'] for row in orders.values()}
+                  if (asset is None or row.data['asset'] == asset)
+                  and (plan is None or row.data['position_id'] in linked_positions)}
+        position_ids = {row.data['position_id'] for row in orders.values()}
         events = []
         for event in self.events:
-            data = event['dados']
-            if event['tipo'] == 'INTENCAO' and event['id'] in matching_intents:
-                symbol = data['ativo']
-            elif event.get('ordem_id') in orders:
-                symbol = orders[event['ordem_id']].data['ativo']
-            elif event.get('posicao_id') in position_ids:
-                symbol = self.position_assets[event['posicao_id']]
+            data = event['data']
+            if event['type'] == 'INTENT' and event['id'] in matching_intents:
+                symbol = data['asset']
+            elif event.get('order_id') in orders:
+                symbol = orders[event['order_id']].data['asset']
+            elif event.get('position_id') in position_ids:
+                symbol = self.position_assets[event['position_id']]
                 if asset is not None and symbol != asset:
                     continue
-            elif asset is None and plan is None and event['tipo'] in _FACTS:
+            elif asset is None and plan is None and event['type'] in _FACTS:
                 symbol = None
             else:
                 continue
-            events.append({'mensagem': event, 'horario': _hour(event), 'ativo': symbol,
-                           'pendencias': self.issues.get(event['id'], []),
-                           'substituido': event['id'] in self.superseded})
+            events.append({'message': event, 'timestamp': _hour(event), 'asset': symbol,
+                           'pending': self.issues.get(event['id'], []),
+                           'superseded': event['id'] in self.superseded})
         return {
-            'ordens': [row.export() for row in orders.values()],
-            'posicoes': [position.export(key) for key, position in self.positions.items()
+            'orders': [row.export() for row in orders.values()],
+            'positions': [position.export(key) for key, position in self.positions.items()
                          if key in position_ids and (asset is None or position.asset == asset)],
-            'eventos': events,
+            'events': events,
         }
 
 
@@ -371,4 +371,4 @@ class Operations(Radar):
 
     def _replay_confirmations(self, preview):
         # These rows entered the journal only after application and confirmation succeeded.
-        return tuple(item.message['id'] for item in preview.items if item.message['tipo'] in _FACTS)
+        return tuple(item.message['id'] for item in preview.items if item.message['type'] in _FACTS)

@@ -38,17 +38,17 @@ class TaxPolicy:
     def __post_init__(self):
         for name in ('id', 'version', 'account'):
             _label(getattr(self, name), name)
-        _require(type(self.month) is date and self.month.day == 1, 'COMPETENCIA_INVALIDA', 'month')
+        _require(type(self.month) is date and self.month.day == 1, 'INVALID_COMPETENCE', 'month')
         _money(self.rate, 'rate', optional=True)
-        _require(self.rate is None or self.rate <= 1, 'ENTRADA_INVALIDA', 'rate')
-        _require(type(self.coverage_complete) is bool, 'ENTRADA_INVALIDA', 'coverage_complete')
+        _require(self.rate is None or self.rate <= 1, 'INVALID_INPUT', 'rate')
+        _require(type(self.coverage_complete) is bool, 'INVALID_INPUT', 'coverage_complete')
         for group in (self.documented_losses, self.confirmed_irrf):
             if group is not None:
                 _require(type(group) is tuple and all(isinstance(item, TaxEvidence) for item in group),
-                         'ENTRADA_INVALIDA', 'tax evidence')
+                         'INVALID_INPUT', 'tax evidence')
                 _unique(group, 'id')
         _require(self.tax_reported is None or isinstance(self.tax_reported, TaxEvidence),
-                 'ENTRADA_INVALIDA', 'tax_reported')
+                 'INVALID_INPUT', 'tax_reported')
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ def _source_sum(group):
 
 
 def project_month(snapshot: Reconciliation, policy: TaxPolicy) -> MonthlyProvision:
-    _require(snapshot.account == policy.account, 'CONTA_DIVERGENTE', policy.account)
+    _require(snapshot.account == policy.account, 'ACCOUNT_MISMATCH', policy.account)
     month = policy.month
     rows = [item for item in snapshot.outcomes
             if item.competence.replace(day=1) == month and item.applied_quantity > 0]
@@ -138,13 +138,13 @@ def project_month(snapshot: Reconciliation, policy: TaxPolicy) -> MonthlyProvisi
         after = None if total is None or estimated is None else total - estimated
 
     for missing, code in (
-        (not policy.coverage_complete, 'COBERTURA_MENSAL_INCOMPLETA'),
-        (bool(unallocated), 'VINCULO_ECONOMICO_PENDENTE'),
-        (any(item.reconciled_net is None for item in rows), 'RESULTADO_NAO_CONCILIADO'),
-        (any(item.eligible is None for item in rows), 'ELEGIBILIDADE_DESCONHECIDA'),
-        (prior is None, 'COMPENSACOES_DESCONHECIDAS'),
-        (policy.rate is None, 'ALIQUOTA_DESCONHECIDA'),
-        (irrf is None, 'IRRF_DESCONHECIDO'),
+        (not policy.coverage_complete, 'INCOMPLETE_MONTHLY_COVERAGE'),
+        (bool(unallocated), 'ECONOMIC_LINK_PENDING'),
+        (any(item.reconciled_net is None for item in rows), 'UNRECONCILED_RESULT'),
+        (any(item.eligible is None for item in rows), 'UNKNOWN_ELIGIBILITY'),
+        (prior is None, 'UNKNOWN_OFFSETS'),
+        (policy.rate is None, 'UNKNOWN_RATE'),
+        (irrf is None, 'UNKNOWN_WITHHOLDING'),
     ):
         if missing:
             reasons.append(code)

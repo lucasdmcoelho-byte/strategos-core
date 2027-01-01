@@ -44,7 +44,7 @@ flowchart LR
 
 - **Conta decimal exata.** Todo valor monetário é `decimal.Decimal`. Float, `NaN` e infinito são recusados na entrada. Preço precisa estar na grade de tick do instrumento, e quantidade na grade de lote.
 - **Cinco modalidades de cálculo.** Por quantidade, por objetivo (quantidade necessária para uma meta líquida), por deslocamento, por risco e por capital (quantidade requerida, admissível e selecionada).
-- **Validação de mensagens estruturadas.** As mensagens seguem um schema JSON. A mesma mensagem reenviada é reconhecida como já aplicada (idempotência). Revisão baseada em versão antiga é recusada (`STALE_REVISION`). Mesmo id com conteúdo diferente é conflito (`CONFLITO_DE_EVENTO`). Um lote com erro é desfeito inteiro.
+- **Validação de mensagens estruturadas.** As mensagens seguem um schema JSON. A mesma mensagem reenviada é reconhecida como já aplicada (idempotência). Revisão baseada em versão antiga é recusada (`STALE_REVISION`). Mesmo id com conteúdo diferente é conflito (`EVENT_CONFLICT`). Um lote com erro é desfeito inteiro.
 - **Tesouraria.** Exposição, margem, compromissos e perdas consumidas, com evidências que carregam fonte, horário e validade. Evidência ausente ou vencida bloqueia novos compromissos em vez de supor um valor.
 - **Planejamento.** *Matriz de Possibilidades* (projeções ideal, conservadora e adversa por cenário), *Meta Restante* e *Distribuição de Objetivos* (divisão igual da meta entre os ativos elegíveis, com o resto em centavos).
 - **Conciliação.** Movimentos, cobranças e resultados informados, com rateio proporcional de custos e arredondamento em centavos. Um resultado líquido informado que contradiz o bruto e os custos conhecidos fica pendente, em vez de ser aceito.

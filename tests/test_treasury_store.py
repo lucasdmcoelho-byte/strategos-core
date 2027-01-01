@@ -10,7 +10,11 @@ from threading import Barrier
 import unittest
 
 from strategos.treasury import Allocation, Coverage, MarginBasis, MarginObservation, MoneyObservation, TreasuryError
-from strategos.treasury_store import ExternalLimit, Fact, FactKind, FinancialStore, Terms, backup, restore
+from strategos.treasury import RiskDataState
+from strategos.treasury_store import _dump as _dump_view
+from strategos.treasury_store import (
+    BlockedAuthorization, ExternalLimit, Fact, FactKind, FinancialStore, Terms, backup, restore,
+)
 from strategos.tax_provision import TaxPolicy
 from strategos.reconciliation import Stamp
 from test_reconciliation import movement, report, stamp
@@ -69,12 +73,12 @@ class StoreTests(unittest.TestCase):
 
         with ThreadPoolExecutor(max_workers=2) as workers:
             results = dict(workers.map(race, ('VALE3', 'PETR4')))
-        self.assertEqual(sorted(results.values()), ['OK', 'SNAPSHOT_OBSOLETO'])
+        self.assertCountEqual(results.values(), ['OK', 'OBSOLETE_SNAPSHOT'])
         loser = next(asset for asset, status in results.items() if status != 'OK')
         with self.store() as db:
             state = db.view(ACCOUNT)
             self.assertEqual((state.financial.risk.free, state.financial.margin.usable), (D(40), D(1500)))
-            with self.assertRaisesRegex(TreasuryError, 'RECURSOS_INSUFICIENTES'):
+            with self.assertRaisesRegex(TreasuryError, 'INSUFFICIENT_RESOURCES'):
                 db.reserve('retry', ACCOUNT, proposal(loser, loser, risk=60, margin=3000),
                            limit(loser), expected_version=state.version)
             self.assertEqual(db.view(ACCOUNT).version, state.version)
@@ -91,7 +95,7 @@ class StoreTests(unittest.TestCase):
             db.record_fact(ACCOUNT, Fact('pedido', 'a', FactKind.REQUEST_CANCEL, self.now))
             self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
             self.now += timedelta(minutes=1)
-            db.record_fact(ACCOUNT, Fact('confirmado', 'a', FactKind.CANCEL, self.now))
+            db.record_fact(ACCOUNT, Fact('confirmed', 'a', FactKind.CANCEL, self.now))
             self.assertEqual(db.view(ACCOUNT).financial.margin.usable, D(4100))
             self.now += timedelta(minutes=1)
             flow = resources(24, 160, 400)
@@ -110,10 +114,10 @@ class StoreTests(unittest.TestCase):
             version = db.view(ACCOUNT).version
             saved = self.reserve(db)
             self.now += timedelta(minutes=1)
-            db.close_session('fim', ACCOUNT, 'sessao')
+            db.close_session('fim', ACCOUNT, 'session')
         with self.store() as db:
             self.assertEqual(db.reserve('reserva', ACCOUNT, proposal(), limit(), expected_version=version), saved)
-            with self.assertRaisesRegex(TreasuryError, 'DIA_JA_CONFIGURADO'):
+            with self.assertRaisesRegex(TreasuryError, 'DAY_ALREADY_CONFIGURED'):
                 db.open_session('nova', settings(id='tentativa'))
             self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
             self.now = NEXT
@@ -122,7 +126,7 @@ class StoreTests(unittest.TestCase):
             db.open_session('dia-seguinte', settings(id='nova', operational_day=NEXT.date(),
                                                     margin=MarginObservation(newer, MarginBasis.GROSS, D(5000))))
             self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
-            with self.assertRaisesRegex(TreasuryError, 'IDENTIDADE_DUPLICADA'):
+            with self.assertRaisesRegex(TreasuryError, 'DUPLICATE_IDENTITY'):
                 self.reserve(db, command='reutilizar')
 
     def test_atomic_rollback_and_backup_restore(self):
@@ -151,15 +155,18 @@ class StoreTests(unittest.TestCase):
         with self.store() as db:
             self.start(db)
             self.now = NOW + timedelta(minutes=1)
-            with self.assertRaisesRegex(TreasuryError, 'ADMISSIBILIDADE_INDETERMINADA'):
-                self.reserve(db, external=limit(validity=self.now))
+            blocked = self.reserve(db, external=limit(validity=self.now))
+            self.assertIsInstance(blocked, BlockedAuthorization)
+            self.assertEqual(blocked.risk_data, RiskDataState.EXPIRED)
+            self.assertEqual(db.view(ACCOUNT).commitments, ())
+            self.assertTrue(any(row[2] == 'blocked' for row in db.history(ACCOUNT)))
             self.now += timedelta(hours=4)
             actual = resources(110, 5500, 9000)
             db.record_external(ACCOUNT, 'externa', 'PETR4', 'op-external',
                                Fact('externo', 'externa', FactKind.FILL, self.now, quantity=125, actual=actual))
             state = db.view(ACCOUNT)
             self.assertEqual(state.commitments[0].open_quantity, 125)
-            self.assertIn('FATO_SEM_AUTORIZACAO', state.commitments[0].violations)
+            self.assertIn('FACT_WITHOUT_AUTHORIZATION', state.commitments[0].violations)
             self.assertIsNone(state.financial.margin.usable)
             db.record_fact(ACCOUNT, Fact('fechamento', 'externa', FactKind.EXIT, self.now,
                                         quantity=125, actual=actual))
@@ -171,7 +178,7 @@ class StoreTests(unittest.TestCase):
             self.reserve(db)
             before = db.view(ACCOUNT)
             updated = proposal(quantity=120, risk=70)
-            with self.assertRaisesRegex(TreasuryError, 'LIMITE_EXTERNO_EXCEDIDO'):
+            with self.assertRaisesRegex(TreasuryError, 'EXTERNAL_LIMIT_EXCEEDED'):
                 db.amend('tentativa', ACCOUNT, updated, limit(cap=110), expected_version=before.version)
             db.amend('alteracao', ACCOUNT, updated, limit(), expected_version=before.version)
             item = db.view(ACCOUNT).commitments[0]
@@ -199,7 +206,7 @@ class StoreTests(unittest.TestCase):
         config = settings(operational_day=NEXT.date(), margin=MarginObservation(initial, MarginBasis.GROSS, D(5000)))
         with self.store() as db:
             db.open_session('abertura', config)
-            entry = movement('entrada', 1, 10, '10')
+            entry = movement('entry', 1, 10, '10')
             day = entry.stamp.competence
             reduction = movement('perda', 2, 10, '8', close=True)
             db.reconcile('originais', ACCOUNT, entry, reduction)
@@ -224,7 +231,7 @@ class StoreTests(unittest.TestCase):
 
         with self.store() as db:
             self.start(db)
-            entry = accounted(movement('entrada', 1, 3, '20'), NOW)
+            entry = accounted(movement('entry', 1, 3, '20'), NOW)
             loss = accounted(movement('perda', 2, 1, '10', close=True), NOW)
             gain = accounted(movement('ganho', 3, 1, '55', close=True), NOW)
             db.reconcile('conciliado', ACCOUNT, entry, loss, gain)
@@ -234,7 +241,7 @@ class StoreTests(unittest.TestCase):
             view = db.view(ACCOUNT)
             self.assertEqual((view.financial.risk.consumed, view.financial.risk.free), (D(10), D(90)))
             self.assertIn('relatado', view.financial.material_pending)
-            with self.assertRaisesRegex(TreasuryError, 'ADMISSIBILIDADE_INDETERMINADA'):
+            with self.assertRaisesRegex(TreasuryError, 'ADMISSIBILITY_UNDETERMINED'):
                 self.reserve(db)
 
     def test_fact_before_linked_reservation_is_recorded_without_retroactive_consumption(self):
@@ -248,7 +255,7 @@ class StoreTests(unittest.TestCase):
                                         transferred=flow, actual=flow))
             state = db.view(ACCOUNT).commitments[0]
             self.assertEqual((state.pending_quantity, state.open_quantity), (100, 10))
-            self.assertIn('FATO_ANTERIOR_A_RESERVA', state.violations)
+            self.assertIn('FACT_BEFORE_RESERVATION', state.violations)
 
     def test_previous_day_open_session_does_not_certify_refreshed_observations(self):
         with self.store() as db:
@@ -258,7 +265,7 @@ class StoreTests(unittest.TestCase):
                             valid_until=NEXT + timedelta(hours=3))
             db.observe('atual', ACCOUNT, equity=MoneyObservation(newer, D(2000)),
                        margin=MarginObservation(replace(newer, id='margem-atual'), MarginBasis.GROSS, D(5000)))
-            with self.assertRaisesRegex(TreasuryError, 'SESSAO_FORA_DO_DIA_OPERACIONAL'):
+            with self.assertRaisesRegex(TreasuryError, 'SESSION_OUTSIDE_OPERATIONAL_DAY'):
                 self.reserve(db, external=ExternalLimit(ACCOUNT, 'VALE3', 500, newer))
 
     def test_linked_fact_correction_replays_and_preserves_original_snapshot(self):
@@ -275,12 +282,67 @@ class StoreTests(unittest.TestCase):
             after = db.record_fact(ACCOUNT, change)
             self.assertEqual(db.record_fact(ACCOUNT, original), before)
             self.assertEqual(db.record_fact(ACCOUNT, change), after)
-            with self.assertRaisesRegex(TreasuryError, 'CORRECAO_SEM_ANTECEDENTE_VIGENTE'):
+            with self.assertRaisesRegex(TreasuryError, 'CORRECTION_WITHOUT_CURRENT_PREDECESSOR'):
                 db.record_fact(ACCOUNT, replace(change, id='um-segundo-ajuste'))
         with self.store() as db:
             self.assertEqual(db.view(ACCOUNT, version=before).commitments[0].open_quantity, 40)
             corrected = db.view(ACCOUNT).commitments[0]
             self.assertEqual((corrected.pending_quantity, corrected.open_quantity), (70, 30))
+
+    def test_replay_from_log_matches_checkpoint(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            rebuilt, stored, matched = db.replay(ACCOUNT)
+            self.assertTrue(matched)
+            self.assertEqual(_dump_view(rebuilt), stored)
+            history = db.history(ACCOUNT, 'a')
+            self.assertTrue(history)
+            self.assertEqual(history[-1][5], 'human')
+            self.assertIsNotNone(history[-1][6])
+            self.assertIsNotNone(history[-1][7])
+
+    def test_kill_mid_transaction_recovers_previous_commit(self):
+        with self.store() as db:
+            self.start(db)
+            before = db.view(ACCOUNT)
+        script = (
+            'import os, sqlite3\n'
+            f'db = sqlite3.connect({str(self.path)!r})\n'
+            'db.execute("BEGIN IMMEDIATE")\n'
+            'db.execute("INSERT INTO events(account,version,command_id,kind,body,applied_at,digest,actor) '
+            'VALUES (\'conta\', 99, \'crash\', \'reserve\', \'[]\', \'2026-12-10T00:00:00+00:00\', \'x\', \'human\')")\n'
+            'os._exit(1)\n'
+        )
+        import subprocess, sys
+        crashed = subprocess.run([sys.executable, '-c', script], check=False)
+        self.assertEqual(crashed.returncode, 1)
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT), before)
+            self.reserve(db)
+            self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
+
+    def test_concurrent_writers_on_the_same_commitment(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            version = db.view(ACCOUNT).version
+        ready = Barrier(2)
+
+        def race(command):
+            with self.store() as db:
+                ready.wait(timeout=10)
+                try:
+                    db.amend(command, ACCOUNT, proposal(quantity=110, risk=66), limit(), expected_version=version)
+                    return 'OK'
+                except TreasuryError as error:
+                    return error.code
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(race, ('amend-a', 'amend-b')))
+        self.assertCountEqual(results, ['OK', 'OBSOLETE_SNAPSHOT'])
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT).commitments[0].selected_quantity, 110)
 
     def test_replay_detects_checkpoint_tampering(self):
         with self.store() as db:
@@ -289,6 +351,6 @@ class StoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("UPDATE checkpoints SET state='{}' WHERE version=3")
         with self.store() as db:
-            with self.assertRaisesRegex(TreasuryError, 'PROJECAO_INCONSISTENTE'):
+            with self.assertRaisesRegex(TreasuryError, 'INCONSISTENT_PROJECTION'):
                 db.view(ACCOUNT)
             self.assertEqual(db.view(ACCOUNT, version=2).commitments, ())

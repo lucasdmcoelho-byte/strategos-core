@@ -15,7 +15,7 @@ class ReconciliationGuards(unittest.TestCase):
         bad = project(entry, reduction, cost, report('relato', 'r', 1, '20'))
         row = bad.outcomes[0]
         self.assertEqual((row.gross, row.known_exit_cost, row.reconciled_net), (D(10), D(2), None))
-        self.assertEqual(row.status, 'INCOMPATIVEL')
+        self.assertEqual(row.status, 'INCOMPATIBLE')
         legitimate = project(entry, reduction, cost, report('relato', 'r', 1, '8'))
         self.assertEqual(legitimate.outcomes[0].reconciled_net, D(8))
 
@@ -24,9 +24,9 @@ class ReconciliationGuards(unittest.TestCase):
         unrelated = project(movement('e', 1, 1, '9'), movement('r', 2, 1, '20', close=True))
         backdated = project(movement('e', 1, 1, '10'), movement('r', 2, 1, '20', close=True))
         for view in (unrelated, backdated):
-            with self.subTest(view=view), self.assertRaisesRegex(TreasuryError, 'HISTORICO_SEM_CONTINUIDADE'):
+            with self.subTest(view=view), self.assertRaisesRegex(TreasuryError, 'HISTORY_WITHOUT_CONTINUITY'):
                 view.adjustments_since(old)
         empty = Journal().snapshot('conta', as_of=START)
-        with self.assertRaisesRegex(TreasuryError, 'HISTORICO_SEM_CONTINUIDADE'):
+        with self.assertRaisesRegex(TreasuryError, 'HISTORY_WITHOUT_CONTINUITY'):
             backdated.adjustments_since(empty)
         self.assertEqual(old.adjustments_since(old), ())

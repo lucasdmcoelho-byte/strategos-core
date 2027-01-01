@@ -1,6 +1,7 @@
 """Financial journal and atomic commitment authorization, independent of the UI."""
 
 from contextlib import closing, contextmanager
+from copy import deepcopy as deepcopy_state
 from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
@@ -24,15 +25,22 @@ from .treasury import (
 )
 
 
+@dataclass(frozen=True)
+class BlockedAuthorization:
+    version: int
+    risk_data: object
+    reason: str
+
+
 _APP_ID = 0x53544631
-_VERSION = 1
+_VERSION = 2
 _ZERO = Allocation(ZERO, ZERO, ZERO)
 _UNKNOWN = Allocation(None, None, None)
 _ATTRS = ('risk', 'margin', 'exposure')
 
 
 def _quantity(value, minimum=1):
-    _require(type(value) is int and minimum <= value <= 10**12, 'QUANTIDADE_INVALIDA', str(value))
+    _require(type(value) is int and minimum <= value <= 10**12, 'INVALID_QUANTITY', str(value))
 
 
 def _known(allocation):
@@ -52,7 +60,7 @@ class Terms:
             _label(getattr(self, name), name)
         _quantity(self.quantity)
         _require(isinstance(self.allocation, Allocation) and _known(self.allocation),
-                 'ADMISSIBILIDADE_INDETERMINADA', 'Alocação do compromisso ausente.')
+                 'ADMISSIBILITY_UNDETERMINED', 'Commitment allocation missing.')
 
 
 @dataclass(frozen=True)
@@ -68,14 +76,14 @@ class ExternalLimit:
         _label(self.account, 'account')
         _label(self.asset, 'asset')
         _quantity(self.maximum_quantity, minimum=0)
-        _require(isinstance(self.evidence, Evidence), 'ENTRADA_INVALIDA', 'evidence')
+        _require(isinstance(self.evidence, Evidence), 'INVALID_INPUT', 'evidence')
 
 
 class FactKind(Enum):
-    REQUEST_CANCEL = 'PEDIDO_CANCELAMENTO'
-    CANCEL = 'CANCELAMENTO_CONFIRMADO'
+    REQUEST_CANCEL = 'CANCEL_REQUEST'
+    CANCEL = 'CANCEL_CONFIRMED'
     FILL = 'FILL'
-    EXIT = 'ENCERRAMENTO'
+    EXIT = 'EXIT'
 
 
 @dataclass(frozen=True)
@@ -95,22 +103,22 @@ class Fact:
         _label(self.id, 'id')
         _label(self.commitment_id, 'commitment_id')
         _instant(self.occurred_at, 'occurred_at')
-        _require(self.competence is None or type(self.competence) is date, 'ENTRADA_INVALIDA', 'competence')
+        _require(self.competence is None or type(self.competence) is date, 'INVALID_INPUT', 'competence')
         if self.discovered_at is not None:
             _instant(self.discovered_at, 'discovered_at')
-            _require(_utc(self.discovered_at) >= _utc(self.occurred_at), 'HORARIO_INVALIDO', self.id)
-        _require(isinstance(self.kind, FactKind), 'ENTRADA_INVALIDA', 'kind')
+            _require(_utc(self.discovered_at) >= _utc(self.occurred_at), 'INVALID_TIMESTAMP', self.id)
+        _require(isinstance(self.kind, FactKind), 'INVALID_INPUT', 'kind')
         if self.supersedes is not None:
             _label(self.supersedes, 'supersedes')
         if self.kind in (FactKind.FILL, FactKind.EXIT):
             _quantity(self.quantity)
         else:
             _require(type(self.quantity) is int and self.quantity == 0 and self.actual is None,
-                     'ENTRADA_INVALIDA', 'Cancelamento não contém quantidade executada.')
+                     'INVALID_INPUT', 'Cancellation does not contain executed quantity.')
         for value in (self.actual, self.transferred):
-            _require(value is None or isinstance(value, Allocation), 'ENTRADA_INVALIDA', 'allocation')
+            _require(value is None or isinstance(value, Allocation), 'INVALID_INPUT', 'allocation')
         _require(self.kind is FactKind.FILL or self.transferred is None,
-                 'ENTRADA_INVALIDA', 'Transferência é exclusiva de FILL.')
+                 'INVALID_INPUT', 'Transfer is exclusive to FILL.')
 
 
 _RECORDS = {cls.__name__: cls for cls in (
@@ -213,7 +221,7 @@ class _Timeline:
         pending = opened = _ZERO
         requested = cancelled = False
         started = False
-        violations = [] if self.authorized else ['FATO_SEM_AUTORIZACAO']
+        violations = [] if self.authorized else ['FACT_WITHOUT_AUTHORIZATION']
         actions = list(self.amendments)
         actions.extend((fact.occurred_at, self.fact_order[key], fact)
                        for key, fact in self.facts.items() if key not in self.superseded)
@@ -224,10 +232,10 @@ class _Timeline:
                 pending_quantity = max(0, selected - executed) if started else selected
                 pending = event.allocation if pending_quantity else _ZERO
                 if started and executed > selected:
-                    violations.append('EXECUCAO_ACIMA_DA_SELECIONADA')
+                    violations.append('FILL_ABOVE_SELECTED')
                 started = True
             elif not started and event.kind in (FactKind.REQUEST_CANCEL, FactKind.CANCEL):
-                violations.append('FATO_ANTERIOR_A_RESERVA')
+                violations.append('FACT_BEFORE_RESERVATION')
             elif event.kind is FactKind.REQUEST_CANCEL:
                 requested = True
             elif event.kind is FactKind.CANCEL:
@@ -235,33 +243,33 @@ class _Timeline:
                 pending_quantity, pending = 0, _ZERO
             elif event.kind is FactKind.FILL:
                 if not started:
-                    violations.append('FATO_ANTERIOR_A_RESERVA')
+                    violations.append('FACT_BEFORE_RESERVATION')
                 executed += event.quantity
                 open_quantity += event.quantity
                 opened = _allocation_math(opened, event.actual or _UNKNOWN)
                 if cancelled:
-                    violations.append('FILL_APOS_CANCELAMENTO')
+                    violations.append('FILL_AFTER_CANCEL')
                 if event.quantity > pending_quantity:
-                    violations.append('FILL_ACIMA_DO_SALDO_AUTORIZADO')
+                    violations.append('FILL_ABOVE_AUTHORIZED_BALANCE')
                 if pending_quantity:
                     transfer = event.transferred
                     quantity_left = max(0, pending_quantity - event.quantity)
                     if transfer is not None and _fits(pending, transfer):
                         pending = _allocation_math(pending, transfer, subtract=True)
                         if quantity_left == 0 and pending != _ZERO:
-                            violations.append('TRANSFERENCIA_DIVERGENTE')
+                            violations.append('TRANSFER_MISMATCH')
                     else:
-                        violations.append('TRANSFERENCIA_INDETERMINADA')
+                        violations.append('UNDETERMINED_TRANSFER')
                         pending = _UNKNOWN
                     pending_quantity = quantity_left
                     if not pending_quantity:
                         pending = _ZERO
                 if event.actual is None:
-                    violations.append('EXPOSICAO_NAO_MENSURADA')
+                    violations.append('UNMEASURED_EXPOSURE')
                 elif event.transferred is not None and not _fits(event.transferred, event.actual):
-                    violations.append('MATERIALIZACAO_ACIMA_DA_RESERVA')
+                    violations.append('MATERIALIZATION_ABOVE_RESERVATION')
             elif event.quantity > open_quantity:
-                violations.append('ENCERRAMENTO_ACIMA_DA_POSICAO')
+                violations.append('EXIT_ABOVE_POSITION')
             else:
                 open_quantity -= event.quantity
                 if not open_quantity:
@@ -270,7 +278,7 @@ class _Timeline:
                     opened = _allocation_math(opened, event.actual, subtract=True)
                 else:
                     opened = _UNKNOWN
-                    violations.append('LIBERACAO_INDETERMINADA')
+                    violations.append('UNDETERMINED_RELEASE')
             margin = None if pending.margin is None or opened.margin is None else pending.margin + opened.margin
             points.append(((_utc(instant), sequence), margin))
         return CommitmentView(terms.id, terms.asset, terms.operation_id,
@@ -279,13 +287,13 @@ class _Timeline:
 
     def record(self, fact, now, sequence):
         discovered = fact.discovered_at if fact.discovered_at is not None else fact.occurred_at
-        _require(_utc(discovered) <= _utc(now), 'HORARIO_INVALIDO', fact.id)
+        _require(_utc(discovered) <= _utc(now), 'INVALID_TIMESTAMP', fact.id)
         if fact.supersedes is not None:
             prior = self.facts.get(fact.supersedes)
             _require(prior is not None and prior.kind is fact.kind and prior.id not in self.superseded,
-                     'CORRECAO_SEM_ANTECEDENTE_VIGENTE', fact.id)
+                     'CORRECTION_WITHOUT_CURRENT_PREDECESSOR', fact.id)
             _require(prior.competence is None or prior.competence == fact.competence,
-                     'COMPETENCIA_DIVERGENTE', fact.id)
+                     'COMPETENCE_MISMATCH', fact.id)
             self.superseded.add(prior.id)
             sequence = self.fact_order[prior.id]
         self.facts[fact.id] = fact
@@ -305,7 +313,7 @@ class FinancialView:
 
     def provision(self, month):
         selected = next((policy for policy in self.policies if policy.month == month), None)
-        _require(selected is not None, 'POLITICA_TRIBUTARIA_AUSENTE', str(month))
+        _require(selected is not None, 'MISSING_TAX_POLICY', str(month))
         return project_month(self.reconciliation, selected)
 
 
@@ -327,19 +335,19 @@ class _State:
         if observation is None:
             return
         proof = observation.evidence
-        _require(_utc(proof.recorded_at) <= _utc(at), 'HORARIO_INVALIDO', proof.id)
+        _require(_utc(proof.recorded_at) <= _utc(at), 'INVALID_TIMESTAMP', proof.id)
         _require(prior is None or _utc(proof.observed_at) >= _utc(prior.evidence.observed_at),
-                 'OBSERVACAO_ANTERIOR_A_VIGENTE', proof.id)
+                 'OBSERVATION_BEFORE_CURRENT', proof.id)
         key = (proof.id, proof.version)
         _require(key not in self.observations or self.observations[key][0] == observation,
-                 'CONFLITO_DE_EVIDENCIA', proof.id)
+                 'EVIDENCE_CONFLICT', proof.id)
         self.observations.setdefault(key, (observation, self.sequence))
         if isinstance(observation, MarginObservation):
             for item in observation.coverage or ():
                 timeline = self.items.get(item.commitment_id)
                 _require(timeline is not None
                          and _utc(timeline.amendments[0][0]) <= _utc(proof.observed_at),
-                         'COBERTURA_SEM_COMPROMISSO', item.commitment_id)
+                         'COVERAGE_WITHOUT_COMMITMENT', item.commitment_id)
 
     def apply(self, kind, data, at):
         self.sequence += 1
@@ -349,7 +357,7 @@ class _State:
             self._observed(config.margin, at, self.margin)
             self.margin = config.margin
         else:
-            _require(bool(self.book.sessions), 'SESSAO_DESCONHECIDA', self.account)
+            _require(bool(self.book.sessions), 'UNKNOWN_SESSION', self.account)
             if kind == 'close':
                 self.book = self.book.close(data[0], now=at)
             elif kind == 'observation':
@@ -364,14 +372,14 @@ class _State:
                 terms = data[0]
                 timeline = self.items.get(terms.id)
                 _require(timeline is not None and timeline.authorized,
-                         'COMPROMISSO_DESCONHECIDO', terms.id)
+                         'UNKNOWN_COMMITMENT', terms.id)
                 current = timeline.calculate()[0]
                 executed = sum(fact.quantity for key, fact in timeline.facts.items()
                                if key not in timeline.superseded and fact.kind is FactKind.FILL)
                 _require(not current.cancelled and current.pending_quantity > 0 and terms.quantity > executed,
-                         'ALTERACAO_SEM_SALDO_PENDENTE', terms.id)
+                         'AMENDMENT_WITHOUT_PENDING_BALANCE', terms.id)
                 _require((current.asset, current.operation_id) == (terms.asset, terms.operation_id),
-                         'ALTERACAO_DE_IDENTIDADE', terms.id)
+                         'IDENTITY_CHANGE', terms.id)
                 timeline.amendments.append((at, self.sequence, terms))
             elif kind == 'external':
                 terms, fact = data
@@ -382,36 +390,38 @@ class _State:
             elif kind == 'journal':
                 for record in data:
                     _require(record.key.account == self.account and _utc(record.stamp.applied_at) <= _utc(at),
-                             'REGISTRO_FORA_DO_ESCOPO', record.id)
+                             'RECORD_OUT_OF_SCOPE', record.id)
                 self.journal = self.journal.append(*data)
+            elif kind == 'blocked':
+                return
             elif kind == 'policy':
                 policy, supersedes = data
                 current = self.policies.get(policy.month)
                 previous = None if current is None else (current.id, current.version)
                 identity = (policy.id, policy.version)
                 _require(policy.account == self.account and previous == supersedes and identity not in self.policy_ids,
-                         'CONFLITO_DE_POLITICA', policy.id)
+                         'POLICY_CONFLICT', policy.id)
                 self.policies[policy.month] = policy
                 self.policy_ids.add(identity)
             else:
-                raise ValueError(f'Evento financeiro desconhecido: {kind}')
+                raise ValueError(f'Unknown financial event: {kind}')
 
     def _new(self, terms, at, authorized):
-        _require(terms.id not in self.items, 'IDENTIDADE_DUPLICADA', terms.id)
+        _require(terms.id not in self.items, 'DUPLICATE_IDENTITY', terms.id)
         _require(all(timeline.terms.asset == terms.asset for timeline in self.items.values()
                      if timeline.terms.operation_id == terms.operation_id),
-                 'OPERACAO_COM_ATIVO_DIVERGENTE', terms.operation_id)
+                 'OPERATION_ASSET_MISMATCH', terms.operation_id)
         self.items[terms.id] = _Timeline(terms, at, self.sequence, authorized)
 
     def _fact(self, fact, at):
-        _require(fact.id not in self.fact_ids, 'IDENTIDADE_DUPLICADA', fact.id)
+        _require(fact.id not in self.fact_ids, 'DUPLICATE_IDENTITY', fact.id)
         timeline = self.items.get(fact.commitment_id)
-        _require(timeline is not None, 'COMPROMISSO_DESCONHECIDO', fact.commitment_id)
+        _require(timeline is not None, 'UNKNOWN_COMMITMENT', fact.commitment_id)
         timeline.record(fact, at, self.sequence)
         self.fact_ids.add(fact.id)
 
     def view(self, version, at, operation=None):
-        _require(bool(self.book.sessions), 'SESSAO_DESCONHECIDA', self.account)
+        _require(bool(self.book.sessions), 'UNKNOWN_SESSION', self.account)
         with localcontext(CONTEXT):
             results = {key: timeline.calculate() for key, timeline in self.items.items()}
             commitments = tuple(value[0] for value in results.values())
@@ -456,7 +466,8 @@ def _create_financial_tables(db):
     db.execute("""CREATE TABLE events (
             account TEXT NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
             command_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, applied_at TEXT NOT NULL,
-            digest TEXT NOT NULL, PRIMARY KEY(account,version), UNIQUE(account,command_id)
+            digest TEXT NOT NULL, actor TEXT NOT NULL, previous_state TEXT, new_state TEXT,
+            PRIMARY KEY(account,version), UNIQUE(account,command_id)
         )""")
     db.execute("""CREATE TABLE checkpoints (
             account TEXT NOT NULL, version INTEGER NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL,
@@ -470,17 +481,17 @@ def _schema(db, *, create=False):
     identity = db.execute('PRAGMA application_id').fetchone()[0]
     if create and version == 0 and identity == 0:
         _require(db.execute('SELECT 1 FROM sqlite_schema LIMIT 1').fetchone() is None,
-                 'BANCO_INCOMPATIVEL', 'Somente banco financeiro vazio pode ser inicializado.')
+                 'INCOMPATIBLE_DATABASE', 'Only an empty financial database can be initialized.')
         _create_financial_tables(db)
         db.execute(f'PRAGMA application_id = {_APP_ID}')
         db.execute(f'PRAGMA user_version = {_VERSION}')
     else:
         _require(identity == _APP_ID and version == _VERSION,
-                 'BANCO_INCOMPATIVEL', f'Identidade {identity}, versão {version}.')
+                 'INCOMPATIBLE_DATABASE', f'Identity {identity}, version {version}.')
 
 
-def _digest(previous, account, version, command, kind, body, applied_at):
-    canonical = _dump((previous, account, version, command, kind, body, applied_at))
+def _digest(previous, account, version, command, kind, body, applied_at, actor, previous_state, new_state):
+    canonical = _dump((previous, account, version, command, kind, body, applied_at, actor, previous_state, new_state))
     return sha256(canonical.encode('ascii')).hexdigest()
 
 
@@ -497,7 +508,7 @@ def _copy_database(source, destination):
                 _schema(target)
                 _require(target.execute('PRAGMA quick_check').fetchone() == ('ok',)
                          and target.execute('PRAGMA foreign_key_check').fetchone() is None,
-                         'BANCO_INCONSISTENTE', str(destination))
+                         'INCONSISTENT_DATABASE', str(destination))
         except BaseException:
             destination.unlink()
             raise
@@ -525,7 +536,7 @@ class FinancialStore:
                 self._db.execute('BEGIN IMMEDIATE')
                 _require(self._db.execute(
                     "SELECT 1 FROM sqlite_schema WHERE name='integration_accounts'"
-                ).fetchone() is None, 'BANCO_INTEGRADO', str(path))
+                ).fetchone() is None, 'INTEGRATED_DATABASE', str(path))
                 _schema(self._db, create=True)
         except BaseException:
             self._db.close()
@@ -548,7 +559,7 @@ class FinancialStore:
     @contextmanager
     def _writing(self):
         if self._embedded:
-            _require(self._db.in_transaction, 'TRANSACAO_INTEGRADA_EXIGIDA', 'tesouraria')
+            _require(self._db.in_transaction, 'INTEGRATED_TRANSACTION_REQUIRED', 'tesouraria')
             yield
         else:
             with self._db:
@@ -561,21 +572,21 @@ class FinancialStore:
         predicate = '' if version is None else ' AND e.version <= ?'
         params = (account,) if version is None else (account, version)
         saved_state = None
-        for number, cmd, kind, body, applied_at, seal, checkpoint, saved_state in self._db.execute(
-            'SELECT e.version,e.command_id,e.kind,e.body,e.applied_at,e.digest,c.digest,c.state '
+        for number, cmd, kind, body, applied_at, seal, actor, previous_state, new_state, checkpoint, saved_state in self._db.execute(
+            'SELECT e.version,e.command_id,e.kind,e.body,e.applied_at,e.digest,e.actor,e.previous_state,e.new_state,c.digest,c.state '
             'FROM events e LEFT JOIN checkpoints c ON c.account=e.account AND c.version=e.version '
             'WHERE e.account=?' + predicate + ' ORDER BY e.version', params,
         ):
-            digest = _digest(digest, account, number, cmd, kind, body, applied_at)
+            digest = _digest(digest, account, number, cmd, kind, body, applied_at, actor, previous_state, new_state)
             _require(number == latest + 1 and checkpoint == seal == digest,
-                     'HISTORICO_INCONSISTENTE', account)
+                     'INCONSISTENT_HISTORY', account)
             latest, last_at = number, datetime.fromisoformat(applied_at)
             with localcontext(CONTEXT):
                 state.apply(kind, _read_wire(json.loads(body)), last_at)
         if latest:
-            _require(saved_state == _dump(state.view(latest, last_at)), 'PROJECAO_INCONSISTENTE', account)
+            _require(saved_state == _dump(state.view(latest, last_at)), 'INCONSISTENT_PROJECTION', account)
         if version is not None:
-            _require(latest == version and latest > 0, 'SNAPSHOT_DESCONHECIDO', str(version))
+            _require(latest == version and latest > 0, 'UNKNOWN_SNAPSHOT', str(version))
         return state, latest, digest, last_at
 
     def view(self, account, *, version=None):
@@ -583,33 +594,55 @@ class FinancialStore:
         if version is None:
             now = self._clock()
             _instant(now, 'clock')
-            _require(at is None or _utc(now) >= _utc(at), 'RELOGIO_RETROCEDEU', account)
+            _require(at is None or _utc(now) >= _utc(at), 'CLOCK_WENT_BACKWARDS', account)
             at = now
         return state.view(latest, at)
 
+    def risk_data_status(self, account, *, at=None):
+        state, latest, _, last_at = self._read(account)
+        instant = at or self._clock()
+        view = state.view(latest, instant)
+        from .treasury import RiskDataState, risk_data_state
+
+        margin = risk_data_state(view.financial.margin.evidence, instant, view.financial.margin.reference_amount)
+        equity = risk_data_state(view.financial.exposure.evidence, instant, view.financial.exposure.equity)
+        if RiskDataState.MISSING in (margin, equity):
+            return RiskDataState.MISSING
+        if RiskDataState.EXPIRED in (margin, equity):
+            return RiskDataState.EXPIRED
+        return RiskDataState.VALID
+
     def _authorize(self, state, terms, external, at, version):
+        from .treasury import RiskDataState, risk_data_state
+
         config = state.book.sessions[-1].config
         _require(at.astimezone(config.account_timezone).date() == config.operational_day,
-                 'SESSAO_FORA_DO_DIA_OPERACIONAL', config.id)
+                 'SESSION_OUTSIDE_OPERATIONAL_DAY', config.id)
         _require(external.account == state.account and external.asset == terms.asset,
-                 'ESCOPO_EXTERNO_DIVERGENTE', terms.asset)
-        _require(external.evidence.status_at(at) is Verification.VALID,
-                 'ADMISSIBILIDADE_INDETERMINADA', 'A verificação externa está ausente ou vencida.')
+                 'EXTERNAL_SCOPE_MISMATCH', terms.asset)
+        external_state = risk_data_state(external.evidence, at)
         view = state.view(version, at, terms.operation_id)
+        snapshot = view.financial
+        margin_state = risk_data_state(snapshot.margin.evidence, at, snapshot.margin.reference_amount)
+        equity_state = risk_data_state(snapshot.exposure.evidence, at, snapshot.exposure.equity)
+        blocked = next((item for item in (external_state, margin_state, equity_state)
+                        if item is not RiskDataState.VALID), None)
+        if blocked is not None:
+            return blocked, f'risk data {blocked.value}'
         remainder = sum(item.pending_quantity + item.open_quantity for item in view.commitments
                         if item.asset == terms.asset)
-        _require(remainder <= external.maximum_quantity, 'LIMITE_EXTERNO_EXCEDIDO', terms.asset)
-        snapshot = view.financial
-        unmeasured = tuple(code for code in snapshot.reasons if code != 'RESTRICOES_EXTERNAS_NAO_AVALIADAS')
-        _require(not unmeasured, 'ADMISSIBILIDADE_INDETERMINADA', ', '.join(unmeasured))
+        _require(remainder <= external.maximum_quantity, 'EXTERNAL_LIMIT_EXCEEDED', terms.asset)
+        unmeasured = tuple(code for code in snapshot.reasons if code != 'EXTERNAL_CONSTRAINTS_NOT_EVALUATED')
+        _require(not unmeasured, 'ADMISSIBILITY_UNDETERMINED', ', '.join(unmeasured))
         risk = snapshot.risk
         with localcontext(CONTEXT):
             op_used = risk.operation_consumed + risk.operation_opened + risk.operation_pending
         _require(snapshot.margin.remaining >= ZERO and risk.remaining >= ZERO
                  and snapshot.exposure.internal_remaining >= ZERO and op_used <= risk.operation_limit,
-                 'RECURSOS_INSUFICIENTES', terms.id)
+                 'INSUFFICIENT_RESOURCES', terms.id)
+        return RiskDataState.VALID, None
 
-    def _append(self, account, command, kind, data, *, expected=None):
+    def _append(self, account, command, kind, data, *, expected=None, actor='human'):
         _label(account, 'account')
         _label(command, 'command')
         body = _dump(data)
@@ -617,28 +650,71 @@ class FinancialStore:
             existing = self._db.execute('SELECT kind,body,version FROM events WHERE account=? AND command_id=?',
                                         (account, command)).fetchone()
             if existing is not None:
-                _require(existing[:2] == (kind, body), 'CONFLITO_DE_EVENTO', command)
+                _require(existing[:2] == (kind, body), 'EVENT_CONFLICT', command)
                 self._read(account, existing[2])
                 return existing[2]
             state, latest, previous, last_at = self._read(account)
             now = self._clock()
             _instant(now, 'clock')
             at = _utc(now)
-            _require(last_at is None or at >= last_at, 'RELOGIO_RETROCEDEU', account)
+            _require(last_at is None or at >= last_at, 'CLOCK_WENT_BACKWARDS', account)
             if kind in {'reserve', 'amend'}:
-                _require(type(expected) is int and expected == latest, 'SNAPSHOT_OBSOLETO', account)
-            with localcontext(CONTEXT):
-                state.apply(kind, data, at)
+                _require(type(expected) is int and expected == latest, 'OBSOLETE_SNAPSHOT', account)
+            previous_state = _dump(state.view(latest, last_at or at)) if latest else None
+            blocked = None
+            if kind in {'reserve', 'amend'}:
+                staged = deepcopy_state(state)
+                with localcontext(CONTEXT):
+                    staged.apply(kind, data, at)
+                status, reason = self._authorize(staged, *data, at, latest + 1)
+                if status.value != 'valid':
+                    blocked = (status, reason)
+                    kind = 'blocked'
+                    data = (data, status.value, reason)
+                    body = _dump(data)
+                else:
+                    state = staged
+            else:
+                with localcontext(CONTEXT):
+                    state.apply(kind, data, at)
             version = latest + 1
-            if kind in {'reserve', 'amend'}:
-                self._authorize(state, *data, at, version)
             instant = at.isoformat()
-            digest = _digest(previous, account, version, command, kind, body, instant)
-            self._db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?)',
-                             (account, version, command, kind, body, instant, digest))
+            if blocked:
+                state.apply('blocked', data, at)
+            new_state = _dump(state.view(version, at))
+            digest = _digest(previous, account, version, command, kind, body, instant, actor, previous_state, new_state)
+            self._db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?)',
+                             (account, version, command, kind, body, instant, digest, actor, previous_state, new_state))
             self._db.execute('INSERT INTO checkpoints VALUES (?,?,?,?)',
-                             (account, version, digest, _dump(state.view(version, at))))
+                             (account, version, digest, new_state))
+        if blocked:
+            return BlockedAuthorization(version, blocked[0], blocked[1])
         return version
+
+    def history(self, account, commitment_id=None):
+        rows = self._db.execute(
+            'SELECT version,command_id,kind,body,applied_at,actor,previous_state,new_state '
+            'FROM events WHERE account=? ORDER BY version', (account,),
+        ).fetchall()
+        if commitment_id is None:
+            return tuple(rows)
+        selected = []
+        for row in rows:
+            body = row[3]
+            if commitment_id in body:
+                selected.append(row)
+        return tuple(selected)
+
+    def replay(self, account):
+        """Rebuild the account from the append-only log and compare it with checkpoints."""
+        state, latest, _, at = self._read(account)
+        rebuilt = state.view(latest, at) if latest else None
+        stored = None
+        if latest:
+            saved = self._db.execute('SELECT state FROM checkpoints WHERE account=? AND version=?',
+                                     (account, latest)).fetchone()
+            stored = saved[0] if saved else None
+        return rebuilt, stored, rebuilt is not None and stored == _dump(rebuilt)
 
     def open_session(self, command, config):
         return self._append(config.account_id, command, 'open', (config,))
@@ -649,7 +725,7 @@ class FinancialStore:
     def observe(self, command, account, *, margin=None, equity=None):
         _require((margin is None or isinstance(margin, MarginObservation))
                  and (equity is None or isinstance(equity, MoneyObservation))
-                 and (margin is not None or equity is not None), 'ENTRADA_INVALIDA', 'observation')
+                 and (margin is not None or equity is not None), 'INVALID_INPUT', 'observation')
         return self._append(account, command, 'observation', (margin, equity))
 
     def reserve(self, command, account, terms, external, *, expected_version):
@@ -663,13 +739,13 @@ class FinancialStore:
 
     def record_external(self, account, identifier, asset, operation_id, fact):
         _require(fact.kind is FactKind.FILL and fact.commitment_id == identifier and fact.supersedes is None,
-                 'FATO_EXTERNO_INVALIDO', identifier)
+                 'INVALID_EXTERNAL_FACT', identifier)
         return self._append(account, fact.id, 'external',
                             (Terms(identifier, asset, operation_id, fact.quantity, _ZERO), fact))
 
     def reconcile(self, command, account, *records):
         _require(bool(records) and all(isinstance(row, (Movement, Charge, Report)) for row in records),
-                 'ENTRADA_INVALIDA', 'records')
+                 'INVALID_INPUT', 'records')
         return self._append(account, command, 'journal', records)
 
     def set_policy(self, command, account, policy, *, supersedes=None):

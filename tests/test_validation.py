@@ -62,9 +62,9 @@ class ValidationSlice(unittest.TestCase):
         short = replace(s, direction=-1, exit=D('9.90'))
         core.validate_new_entry(short, target=D('9.90'), invalidation=D('10.10'), displacement=D('.10'))
         for target, invalidation, move, code in [
-            ('9.90', '9.80', '.10', 'DIRECAO_INCOERENTE'),
-            ('10.10', '10.20', '.10', 'DIRECAO_INCOERENTE'),
-            ('10.10', '9.90', '.20', 'ENTRADA_INVALIDA'),
-            ('10.101', '9.90', '.101', 'PRECO_FORA_DA_GRADE')]:
+            ('9.90', '9.80', '.10', 'INCOHERENT_DIRECTION'),
+            ('10.10', '10.20', '.10', 'INCOHERENT_DIRECTION'),
+            ('10.10', '9.90', '.20', 'INVALID_INPUT'),
+            ('10.101', '9.90', '.101', 'PRICE_OFF_GRID')]:
             with self.subTest(code=code), self.assertRaisesRegex(ValueError, code):
                 core.validate_new_entry(s, target=D(target), invalidation=D(invalidation), displacement=D(move))

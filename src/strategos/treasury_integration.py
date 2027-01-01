@@ -50,9 +50,9 @@ class Pricing:
             else:
                 Scenario('validacao', self.instrument, self.costs, self.direction, case.entry, case.exit)
         _money(self.margin_per_share, 'margin_per_share')
-        _require(self.margin_per_share > ZERO, 'MARGEM_INVALIDA', self.asset)
+        _require(self.margin_per_share > ZERO, 'INVALID_MARGIN', self.asset)
         for number in (self.external_quantity, self.liquidity):
-            _require(type(number) is int and 0 <= number <= 10**12, 'LIMITE_INVALIDO', self.asset)
+            _require(type(number) is int and 0 <= number <= 10**12, 'INVALID_LIMIT', self.asset)
         if self.provision_rate is not None:
             ProjectedProvision(self.evidence.id, self.provision_rate)
 
@@ -90,7 +90,7 @@ class Quote:
     allocation: Allocation | None
     scenarios: tuple
     reasons: tuple[str, ...]
-    cost_basis: str = 'PREMISSAS_LOCAIS'
+    cost_basis: str = 'LOCAL_PREMISES'
     cost_id: str | None = None
     projected_capacity: int | None = None
 
@@ -156,7 +156,7 @@ class _BoundOperations(Operations):
 
     @contextmanager
     def _writing(self):
-        _require(self._db.in_transaction, 'TRANSACAO_INTEGRADA_EXIGIDA', self.session_id)
+        _require(self._db.in_transaction, 'INTEGRATED_TRANSACTION_REQUIRED', self.session_id)
         yield
 
 
@@ -308,14 +308,29 @@ class IntegratedTreasury:
             )''')
             self._db.execute('UPDATE integration_meta SET version=6')
             versions = [(6,)]
-        _require(versions == [(6,)],
-                 'VERSAO_INTEGRADA_INCOMPATIVEL', str(self.path))
+        if versions == [(6,)]:
+            self._db.execute('''CREATE TABLE IF NOT EXISTS integration_reservation_events (
+                seq INTEGER PRIMARY KEY, account TEXT NOT NULL, intent TEXT NOT NULL,
+                commitment TEXT NOT NULL, order_id TEXT, position_id TEXT, price_seq INTEGER,
+                previous_terms TEXT, terms TEXT NOT NULL, financial_version INTEGER NOT NULL,
+                actor TEXT NOT NULL, reason TEXT NOT NULL, applied_at TEXT NOT NULL
+            )''')
+            self._db.execute('''CREATE TABLE IF NOT EXISTS integration_fact_events (
+                seq INTEGER PRIMARY KEY, account TEXT NOT NULL, id TEXT NOT NULL,
+                position_id TEXT, commitment TEXT, movement TEXT, financial_fact TEXT,
+                reason TEXT, previous_resolved_by TEXT, resolved_by TEXT,
+                actor TEXT NOT NULL, applied_at TEXT NOT NULL
+            )''')
+            self._db.execute('UPDATE integration_meta SET version=7')
+            versions = [(7,)]
+        _require(versions == [(7,)],
+                 'INCOMPATIBLE_INTEGRATED_VERSION', str(self.path))
         binding = self._db.execute('SELECT account,session FROM integration_accounts WHERE account=? OR session=?',
                                    (self.account, self.session)).fetchall()
         _require(not binding or binding == [(self.account, self.session)],
-                 'AUTORIDADE_FINANCEIRA_DUPLICADA', self.account)
+                 'DUPLICATE_FINANCIAL_AUTHORITY', self.account)
         if not binding:
-            _require(not self._ops.applied_records(), 'MIGRACAO_OPERACIONAL_NECESSARIA', self.session)
+            _require(not self._ops.applied_records(), 'OPERATIONAL_MIGRATION_REQUIRED', self.session)
             self._db.execute('INSERT INTO integration_accounts VALUES (?,?)', (self.account, self.session))
 
     def battle_trail(self, session=None, **filters):
@@ -332,12 +347,12 @@ class IntegratedTreasury:
     def disputed_price_ids(self):
         with self._reading():
             return {ref for raw, in self._db.execute(
-                "SELECT body FROM battle_notes WHERE session=? AND json_extract(body,'$.natureza')='Preço contestado'",
-                (self.session,)) for ref in json.loads(raw).get('referencias', ())}
+                "SELECT body FROM battle_notes WHERE session=? AND json_extract(body,'$.nature')='Disputed price'",
+                (self.session,)) for ref in json.loads(raw).get('references', ())}
 
     def price_disputed(self, row, disputes=None):
         links = self.disputed_price_ids() if disputes is None else disputes
-        return any(ref.startswith(f"operacional:{row.get('mensagem_id')}/") for ref in links)
+        return any(ref.startswith(f"operacional:{row.get('message_id')}/") for ref in links)
 
     def add_battle_note(self, identifier, nature, text, **details):
         from .battle_trail import append_note
@@ -347,7 +362,7 @@ class IntegratedTreasury:
                                nature, text, **details)
 
     def open_session(self, command, config):
-        _require(config.account_id == self.account, 'CONTA_DIVERGENTE', config.account_id)
+        _require(config.account_id == self.account, 'ACCOUNT_MISMATCH', config.account_id)
         with self._transaction():
             return self._finance.open_session(command, config)
 
@@ -360,11 +375,11 @@ class IntegratedTreasury:
 
         if tariff_profile is not None:
             _require(tariff_profile == PROFILE.id and config.operational_day >= PROFILE.b3_since,
-                     'PERFIL_TARIFARIO_INDISPONIVEL', str(tariff_profile))
-        _require(config.account_id == self.account, 'CONTA_DIVERGENTE', config.account_id)
+                     'TARIFF_PROFILE_UNAVAILABLE', str(tariff_profile))
+        _require(config.account_id == self.account, 'ACCOUNT_MISMATCH', config.account_id)
         state, version, _, last = self._finance._read(self.account)
         now = _utc(self.clock())
-        _require(last is None or now >= last, 'RELOGIO_RETROCEDEU', self.account)
+        _require(last is None or now >= last, 'CLOCK_WENT_BACKWARDS', self.account)
         with localcontext(CONTEXT):
             state.apply('open', (config,), now)
             state.apply('observation', (None, equity), now)
@@ -372,15 +387,15 @@ class IntegratedTreasury:
         return OpeningPreview(config, equity, version, financial, tariff_profile)
 
     def confirm_opening(self, preview, *, authorized):
-        _require(authorized is True, 'AUTORIZACAO_EXIGIDA', preview.config.id)
+        _require(authorized is True, 'AUTHORIZATION_REQUIRED', preview.config.id)
         with self._transaction():
             version = self._finance._read(self.account)[1]
-            _require(version == preview.base_version, 'PREVIA_OBSOLETA', 'Abertura da sessão.')
+            _require(version == preview.base_version, 'OBSOLETE_PREVIEW', 'Session opening.')
             current = self._preview_opening(preview.config, preview.equity, preview.tariff_profile).financial
             prior = preview.financial
             _require((current.risk, current.margin, current.exposure, current.reasons) ==
                      (prior.risk, prior.margin, prior.exposure, prior.reasons),
-                     'PREVIA_OBSOLETA', 'A validade ou a disponibilidade mudou.')
+                     'OBSOLETE_PREVIEW', 'Validity or availability changed.')
             self._finance.open_session('abertura-' + preview.config.id, preview.config)
             if preview.tariff_profile is not None:
                 self._db.execute('INSERT INTO integration_tariff_profiles VALUES (?,?,?)',
@@ -404,24 +419,24 @@ class IntegratedTreasury:
         from .tariff_profile import PROFILE, estimate
 
         _require(self.tariff_profile(financial_session) == PROFILE.id,
-                 'PERFIL_TARIFARIO_INDISPONIVEL', financial_session)
+                 'TARIFF_PROFILE_UNAVAILABLE', financial_session)
         return estimate(day, allocations, **inputs)
 
     def publish_account_tariff(self, terms, *, authorized=False):
         from .tariff_profile import AccountTariff, PROFILE
 
-        _require(authorized is True, 'AUTORIZACAO_EXIGIDA', 'cadastro tarifário')
-        _require(type(terms) is AccountTariff, 'ENTRADA_INVALIDA', 'cadastro tarifário')
+        _require(authorized is True, 'AUTHORIZATION_REQUIRED', 'tariff registration')
+        _require(type(terms) is AccountTariff, 'INVALID_INPUT', 'tariff registration')
         proof = terms.evidence
         terms.costing()
         body = _dump((proof, terms.asset, terms.direction, terms.product, terms.month, terms.adtv,
                       terms.brokerage_cycle, terms.brokerage_taxes_cycle, terms.exceptional_cycle))
         with self._transaction():
-            _require(proof.recorded_at <= self.clock(), 'HORARIO_INVALIDO', proof.id)
+            _require(proof.recorded_at <= self.clock(), 'INVALID_TIMESTAMP', proof.id)
             old = self._db.execute('SELECT body FROM integration_account_tariffs WHERE account=? AND evidence=?',
                                    (self.account, proof.id)).fetchone()
             if old:
-                _require(old[0] == body, 'EVIDENCIA_DIVERGENTE', proof.id)
+                _require(old[0] == body, 'EVIDENCE_MISMATCH', proof.id)
                 return
             prior = self._db.execute(
                 'SELECT body FROM integration_account_tariffs WHERE account=? AND profile=? AND asset=? '
@@ -431,7 +446,7 @@ class IntegratedTreasury:
             if prior:
                 previous = AccountTariff(*_read_wire(json.loads(prior[0])))
                 _require(terms.month >= previous.month and proof.observed_at >= previous.evidence.observed_at,
-                         'EVIDENCIA_SUPERADA', proof.id)
+                         'SUPERSEDED_EVIDENCE', proof.id)
             self._db.execute('INSERT INTO integration_account_tariffs VALUES (?,?,?,?,?,?)',
                              (self.account, PROFILE.id, terms.asset, terms.direction, proof.id, body))
 
@@ -441,7 +456,7 @@ class IntegratedTreasury:
         with self._reading():
             profile = self.tariff_profile(config.id)
             if profile is None:
-                return 'PREMISSAS_LOCAIS', None
+                return 'LOCAL_PREMISES', None
             instant = self.clock()
             today = instant.astimezone(config.account_timezone).date()
             if profile != PROFILE.id or today != config.operational_day or today < PROFILE.b3_since:
@@ -456,7 +471,7 @@ class IntegratedTreasury:
                     return UNKNOWN, None
                 costs = terms.costing()
                 return (ACCOUNT, costs) if costs is not None else (UNKNOWN, None)
-            if REFERENCE_PRODUCTS.get(asset) not in ('acao', 'etf') or direction not in (-1, 1):
+            if REFERENCE_PRODUCTS.get(asset) not in ('share', 'etf') or direction not in (-1, 1):
                 return UNKNOWN, None
             return DOCUMENTED, projected_cost(f'{profile}:{DOCUMENTED}:B3_PRIMEIRA_FAIXA', ZERO)
 
@@ -468,14 +483,18 @@ class IntegratedTreasury:
 
     def reservation_details(self, intent_id):
         with self._reading():
-            row = self._db.execute('SELECT terms,position_id FROM integration_reservations WHERE account=? AND intent=?',
-                                   (self.account, intent_id)).fetchone()
+            row = self._db.execute(
+                'SELECT terms,position_id FROM integration_reservation_events WHERE account=? AND intent=? ORDER BY seq DESC LIMIT 1',
+                (self.account, intent_id),
+            ).fetchone()
             return (_read_wire(json.loads(row[0])), row[1]) if row else (None, None)
 
     def commitments_for_position(self, position_id):
         with self._reading():
             ids = {row[0] for row in self._db.execute(
-                'SELECT commitment FROM integration_reservations WHERE account=? AND position_id=?',
+                '''SELECT commitment FROM integration_reservation_events e WHERE account=? AND position_id=?
+                   AND seq=(SELECT MAX(seq) FROM integration_reservation_events x
+                            WHERE x.account=e.account AND x.commitment=e.commitment)''',
                 (self.account, position_id),
             )}
             return tuple(row for row in self._finance.view(self.account).commitments
@@ -494,20 +513,20 @@ class IntegratedTreasury:
             return self._finance.set_policy(command, self.account, policy, supersedes=supersedes)
 
     def publish_pricing(self, pricing):
-        _require(pricing.account == self.account, 'CONTA_DIVERGENTE', pricing.account)
+        _require(pricing.account == self.account, 'ACCOUNT_MISMATCH', pricing.account)
         proof = pricing.evidence
         with self._transaction():
-            _require(_utc(proof.recorded_at) <= _utc(self.clock()), 'HORARIO_INVALIDO', proof.id)
+            _require(_utc(proof.recorded_at) <= _utc(self.clock()), 'INVALID_TIMESTAMP', proof.id)
             existing = self._db.execute(
                 'SELECT seq,body FROM integration_prices WHERE account=? AND id=? AND revision=?',
                 (self.account, proof.id, proof.version),
             ).fetchone()
             if existing:
-                _require(existing[1] == pricing.wire(), 'CONFLITO_DE_EVIDENCIA', proof.id)
+                _require(existing[1] == pricing.wire(), 'EVIDENCE_CONFLICT', proof.id)
                 return existing[0]
             current = self._pricing(pricing.asset, pricing.direction)
             _require(not current or _utc(proof.observed_at) >= _utc(current[1].evidence.observed_at),
-                     'EVIDENCIA_SUPERADA', proof.id)
+                     'SUPERSEDED_EVIDENCE', proof.id)
             return self._db.execute(
                 'INSERT INTO integration_prices(account,asset,direction,id,revision,body) VALUES (?,?,?,?,?,?)',
                 (self.account, pricing.asset, pricing.direction, proof.id, proof.version, pricing.wire()),
@@ -521,13 +540,14 @@ class IntegratedTreasury:
     def _pricing_version(self, sequence):
         row = self._db.execute('SELECT body FROM integration_prices WHERE account=? AND seq=?',
                                (self.account, sequence)).fetchone()
-        _require(row is not None, 'EVIDENCIA_DESCONHECIDA', str(sequence))
+        _require(row is not None, 'UNKNOWN_EVIDENCE', str(sequence))
         return Pricing.from_wire(row[0])
 
     def _pending(self):
         return tuple(row[0] for row in self._db.execute(
-            'SELECT id FROM integration_facts WHERE account=? AND reason IS NOT NULL AND resolved_by IS NULL '
-            'ORDER BY rowid', (self.account,),
+            '''SELECT id FROM integration_fact_events e WHERE account=? AND reason IS NOT NULL AND resolved_by IS NULL
+               AND seq=(SELECT MAX(seq) FROM integration_fact_events x WHERE x.account=e.account AND x.id=e.id)
+               ORDER BY seq''', (self.account,),
         ))
 
     def quote(self, plan, revision, scenario, *, selected=None, goal=None, operation=None):
@@ -537,34 +557,34 @@ class IntegratedTreasury:
     def _quote(self, plan, revision, scenario, *, selected, goal, operation):
         instant = self.clock()
         view = self._finance.view(self.account)
-        data = self._ops.export_state('preview-integrada', now=instant.isoformat(), plano_id=plan)['dados']
-        head, = data['planos']
-        _require(head['revisao'] == revision, 'STALE_REVISION', plan)
-        current, = data['contexto']
-        case = next((item for item in current['vigente']['cenarios'] if item['id'] == scenario), None)
+        data = self._ops.export_state('preview-integrada', now=instant.isoformat(), plan_id=plan)['data']
+        head, = data['plans']
+        _require(head['revision'] == revision, 'STALE_REVISION', plan)
+        current, = data['context']
+        case = next((item for item in current['current']['scenarios'] if item['id'] == scenario), None)
         _require(case is not None, 'UNKNOWN_REFERENCE', scenario)
-        operation = operation or 'op-' + head['ativo']
-        direction = {'compra': 1, 'venda': -1}.get(case['lado'])
-        found = self._pricing(head['ativo'], direction)
+        operation = operation or 'op-' + head['asset']
+        direction = {'buy': 1, 'sell': -1}.get(case['side'])
+        found = self._pricing(head['asset'], direction)
         info = {'plan': plan, 'revision': revision, 'scenario': scenario, 'selected': selected, 'goal': goal,
                 'operation': operation, 'financial_version': view.version,
                 'pricing_version': found[0] if found else None}
         reasons = []
         disputes = self.disputed_price_ids()
-        if any(row['campo'] == 'preco' and self.price_disputed(row, disputes) for row in data['observacoes']):
-            reasons.append('PRECO_CONTESTADO')
+        if any(row['field'] == 'price' and self.price_disputed(row, disputes) for row in data['observations']):
+            reasons.append('DISPUTED_PRICE')
         from .participation import anticipatory_participation
 
-        anticipatory = case['estado'] == 'aguardando' and anticipatory_participation(
-            case, found[1] if found else None, data['observacoes'], instant)
-        if (head['estado'] != 'vigente' or (case['estado'] != 'confirmado' and not anticipatory)
-                or case['entrada'] is None or case.get('dados_ausentes')):
-            reasons.append('CENARIO_NAO_AUTORIZAVEL')
+        anticipatory = case['state'] == 'waiting' and anticipatory_participation(
+            case, found[1] if found else None, data['observations'], instant)
+        if (head['state'] != 'active' or (case['state'] != 'confirmed' and not anticipatory)
+                or case['entry'] is None or case.get('missing_data')):
+            reasons.append('SCENARIO_NOT_AUTHORIZABLE')
         if not found or found[1].evidence.status_at(instant) is not Verification.VALID:
-            reasons.append('EVIDENCIA_INDISPONIVEL')
+            reasons.append('EVIDENCE_UNAVAILABLE')
             return Quote(**info, calculation=None, allocation=None, scenarios=(), reasons=tuple(reasons))
         if self._pending():
-            reasons.append('SINCRONIZACAO_PENDENTE')
+            reasons.append('SYNC_PENDING')
 
         _, p = found
         funds = self._finance._read(self.account)[0].view(view.version, instant, operation).financial
@@ -574,11 +594,11 @@ class IntegratedTreasury:
         info.update(cost_basis=basis, cost_id=costs.id if costs else None)
         if basis == UNKNOWN or (costs is None and p.costs is None):
             info['cost_basis'] = UNKNOWN
-            reasons.append('TARIFA_INDETERMINADA')
+            reasons.append('UNDETERMINED_TARIFF')
             return Quote(**info, calculation=None, allocation=None, scenarios=(), reasons=tuple(reasons))
-        reasons.extend(code for code in funds.reasons if code != 'RESTRICOES_EXTERNAS_NAO_AVALIADAS')
+        reasons.extend(code for code in funds.reasons if code != 'EXTERNAL_CONSTRAINTS_NOT_EVALUATED')
         if p.provision_rate is None:
-            reasons.append('PROVISAO_PROJETADA_DESCONHECIDA')
+            reasons.append('UNKNOWN_PROJECTED_PROVISION')
         current_quantity = sum(row.pending_quantity + row.open_quantity
                                for row in view.commitments if row.asset == p.asset)
         external = max(0, p.external_quantity - current_quantity)
@@ -607,10 +627,10 @@ class IntegratedTreasury:
             reasons.extend(result.reasons)
             if basis == DOCUMENTED:
                 info['projected_capacity'] = result.admissible_quantity if not reasons else None
-                reasons.append('TARIFA_DOCUMENTAL_NAO_AUTORIZA')
+                reasons.append('DOCUMENTED_TARIFF_DOES_NOT_AUTHORIZE')
             if reasons:
-                result = replace(result, admissible_quantity=None, status='ADMISSIBILIDADE_INDETERMINADA',
-                                 selection_status='ADMISSIBILIDADE_INDETERMINADA' if selected else None,
+                result = replace(result, admissible_quantity=None, status='ADMISSIBILITY_UNDETERMINED',
+                                 selection_status='ADMISSIBILITY_UNDETERMINED' if selected else None,
                                  calculation=None)
             allocation = None
             if selected is not None and result.admissible_quantity is not None and selected <= result.admissible_quantity:
@@ -637,21 +657,21 @@ class IntegratedTreasury:
             realized = ZERO
         remaining = None if realized is None else max(ZERO, config.net_goal - realized)
         if goal is not None:
-            _money(goal, 'objetivo')
-            _require(goal == goal.quantize(Decimal('.01')), 'ENTRADA_INVALIDA', 'objetivo em centavos')
+            _money(goal, 'objective')
+            _require(goal == goal.quantize(Decimal('.01')), 'INVALID_INPUT', 'objective em centavos')
         target = remaining if goal is None else goal
-        data = self._ops.export_state('planejamento-financeiro', now=self.clock().isoformat(), detalhado=True)['dados']
-        active = {plan['plano_id']: plan for plan in view.plans
-                  if plan['estado'] == 'vigente' and plan['ativo'] in assets}
+        data = self._ops.export_state('planejamento-financeiro', now=self.clock().isoformat(), detailed=True)['data']
+        active = {plan['plan_id']: plan for plan in view.plans
+                  if plan['state'] == 'active' and plan['asset'] in assets}
         cases = []
-        for context in data['contexto']:
-            current = context['vigente']
-            head = active.get(context['plano_id']) if current else None
+        for context in data['context']:
+            current = context['current']
+            head = active.get(context['plan_id']) if current else None
             if not head:
                 continue
-            for case in current['cenarios']:
-                if case['lado'] in ('compra', 'venda') and case['estado'] in ('confirmado', 'aguardando'):
-                    cases.append((head['ativo'], head['plano_id'], head['revisao'], case['id']))
+            for case in current['scenarios']:
+                if case['side'] in ('buy', 'sell') and case['state'] in ('confirmed', 'waiting'):
+                    cases.append((head['asset'], head['plan_id'], head['revision'], case['id']))
         eligible = sorted({row[0] for row in cases})
         shares = {}
         if target is not None and eligible:
@@ -665,19 +685,19 @@ class IntegratedTreasury:
             if quote.selected is None and quote.calculation and quote.calculation.required_quantity:
                 quote = self.quote(plan, revision, case, selected=quote.calculation.required_quantity, goal=goal_share)
             matrix.append({
-                'ativo': asset, 'plano': plan, 'cenario': case, 'base_tarifaria': quote.cost_basis,
-                'quantidade_projetada': quote.selected,
-                'quantidade_requerida': quote.calculation.required_quantity if quote.calculation else None,
-                'quantidade_admissivel': quote.calculation.admissible_quantity if quote.calculation else None,
-                'capacidade_condicional': quote.projected_capacity, 'pendencias': quote.reasons,
-                'projecoes': tuple(dict(bruto=item.B, custo_estimado=item.C, apos_custos=item.N,
-                                       provisao=item.delta_T, apos_provisao=item.L) for item in quote.scenarios),
+                'asset': asset, 'plan': plan, 'cenario': case, 'tariff_basis': quote.cost_basis,
+                'projected_quantity': quote.selected,
+                'required_quantity': quote.calculation.required_quantity if quote.calculation else None,
+                'admissible_quantity': quote.calculation.admissible_quantity if quote.calculation else None,
+                'conditional_capacity': quote.projected_capacity, 'pending': quote.reasons,
+                'projections': tuple(dict(gross=item.B, estimated_cost=item.C, after_costs=item.N,
+                                       provision=item.delta_T, after_provision=item.L) for item in quote.scenarios),
             })
-        return {'meta_restante': {'meta': config.net_goal, 'realizado_gerencial': realized, 'restante': remaining},
-                'matriz_de_possibilidades': matrix, 'distribuicao_de_objetivos': shares,
-                'criterio': 'Divisão igual por ativo, com resto em centavos. Cenários do mesmo ativo são alternativas. '
-                            'Quantidades não somam capacidade simultânea. Projeções em ordem ideal, conservadora e adversa. '
-                            'A estimativa documental cobre apenas a B3 na primeira faixa.'}
+        return {'remaining_goal': {'goal': config.net_goal, 'managerial_realized': realized, 'remaining': remaining},
+                'possibility_matrix': matrix, 'objective_distribution': shares,
+                'criterion': 'Equal split by asset, with the remainder in cents. Scenarios of the same asset are alternatives. '
+                            'Quantities do not add simultaneous capacity. Projections are in ideal, conservative, and adverse order. '
+                            'The documentary estimate covers only B3 in the first tier.'}
 
     def _messages(self):
         return {record.message['id']: record.message for record in self._ops.applied_records()}
@@ -690,7 +710,7 @@ class IntegratedTreasury:
         _instant(valid_until, 'valid_until')
         for value in (reference, target):
             if value is not None:
-                _decimal(value, 'geometria', positive=True)
+                _decimal(value, 'geometry', positive=True)
         with self._transaction():
             return self._save_geometry(identifier, asset, plan, revision, scenario, reference, target,
                                        source=source, observed_at=observed_at, valid_until=valid_until,
@@ -707,9 +727,9 @@ class IntegratedTreasury:
             (self.account, self.session, identifier),
         ).fetchone()
         if prior is not None:
-            _require(prior == data, 'CONFLITO_DE_EVENTO', identifier)
+            _require(prior == data, 'EVENT_CONFLICT', identifier)
             return
-        _require(_utc(observed_at) <= now < _utc(valid_until), 'GEOMETRIA_FORA_DA_VALIDADE', identifier)
+        _require(_utc(observed_at) <= now < _utc(valid_until), 'GEOMETRY_OUTSIDE_VALIDITY', identifier)
         self._geometry_scope(asset, plan, revision, scenario, now)
         self._db.execute('''INSERT INTO integration_geometry
             (account,session,id,asset,plan,revision,scenario,reference,target,source,observed,expires,recorded)
@@ -718,11 +738,11 @@ class IntegratedTreasury:
 
 
     def _geometry_scope(self, asset, plan, revision, scenario, now):
-        state = self._ops.export_state('contexto-geometria', now=now.isoformat(), plano_id=plan,
-                                       detalhado=True)['dados']
-        _require(len(state['planos']) == 1 and (state['planos'][0]['ativo'], state['planos'][0]['revisao'])
-                 == (asset, revision), 'GEOMETRIA_REVISAO_DIVERGENTE', plan)
-        _require(any(item['id'] == scenario for item in state['contexto'][0]['vigente']['cenarios']),
+        state = self._ops.export_state('context-geometria', now=now.isoformat(), plan_id=plan,
+                                       detailed=True)['data']
+        _require(len(state['plans']) == 1 and (state['plans'][0]['asset'], state['plans'][0]['revision'])
+                 == (asset, revision), 'GEOMETRY_REVISION_MISMATCH', plan)
+        _require(any(item['id'] == scenario for item in state['context'][0]['current']['scenarios']),
                  'UNKNOWN_REFERENCE', scenario)
 
 
@@ -733,102 +753,102 @@ class IntegratedTreasury:
     def _preview_geometry(self, raw, now):
         message = decode_geometry(raw)
         identifier = message['id']
-        _require(message['sessao'] == self.session, 'SESSAO_DIVERGENTE', self.session)
+        _require(message['session'] == self.session, 'SESSION_MISMATCH', self.session)
         stored = self._db.execute(
             'SELECT raw FROM integration_geometry_wire WHERE account=? AND session=? AND id=?',
             (self.account, self.session, identifier),
         ).fetchone()
         if stored:
-            _require(decode_geometry(stored[0]) == message, 'CONFLITO_DE_EVENTO', identifier)
-            return GeometryPreview(raw, message, 'JA_APLICADO', identifier)
-        scope = (message['dados']['ativo'], message['plano_id'], message['revisao_base'],
-                 message['dados']['cenario_id'])
+            _require(decode_geometry(stored[0]) == message, 'EVENT_CONFLICT', identifier)
+            return GeometryPreview(raw, message, 'ALREADY_APPLIED', identifier)
+        scope = (message['data']['asset'], message['plan_id'], message['base_revision'],
+                 message['data']['scenario_id'])
         history = self.geometry_history()
         records = history.get(scope, ())
         latest = records[-1] if records else None
         _require(not any(item.id == identifier for items in history.values() for item in items),
-                 'CONFLITO_DE_EVENTO', identifier)
-        if 'corrige' in message:
-            _require(latest is not None and latest.id == message['corrige'],
-                     'CORRECAO_GEOMETRIA_DIVERGENTE', 'A correção deve apontar para a última referência do mesmo cenário.')
-        data = message['dados']
-        observed, deadline = (_time(data[key], '$.dados.' + key) for key in ('observado_em', 'validade'))
-        created = _time(message['criado_em'], '$.criado_em')
-        _require(observed <= created <= now < deadline, 'GEOMETRIA_FORA_DA_VALIDADE', identifier)
-        if latest and 'corrige' not in message:
-            _require(latest.observed_at <= observed, 'GEOMETRIA_OBSERVACAO_SUPERADA', identifier)
+                 'EVENT_CONFLICT', identifier)
+        if 'corrects' in message:
+            _require(latest is not None and latest.id == message['corrects'],
+                     'GEOMETRY_CORRECTION_MISMATCH', 'The correction must point to the latest reference of the same scenario.')
+        data = message['data']
+        observed, deadline = (_time(data[key], '$.data.' + key) for key in ('observed_at', 'valid_until'))
+        created = _time(message['created_at'], '$.created_at')
+        _require(observed <= created <= now < deadline, 'GEOMETRY_OUTSIDE_VALIDITY', identifier)
+        if latest and 'corrects' not in message:
+            _require(latest.observed_at <= observed, 'GEOMETRY_OBSERVATION_SUPERSEDED', identifier)
         self._geometry_scope(*scope, now)
-        return GeometryPreview(raw, message, 'PRONTO', latest.id if latest else None)
+        return GeometryPreview(raw, message, 'READY', latest.id if latest else None)
 
     def apply_geometry(self, preview, *, authorized):
-        _require(authorized is True, 'AUTORIZACAO_EXIGIDA', 'Confirme o registro da geometria.')
+        _require(authorized is True, 'AUTHORIZATION_REQUIRED', 'Confirme o record da geometria.')
         with self._transaction():
             now = _utc(self.clock())
             checked = self._preview_geometry(preview.raw, now)
-            _require(checked == preview, 'PREVIA_OBSOLETA', 'Gere uma nova prévia de geometria.')
-            if checked.status == 'JA_APLICADO':
+            _require(checked == preview, 'OBSOLETE_PREVIEW', 'Generate a new geometry preview.')
+            if checked.status == 'ALREADY_APPLIED':
                 return checked.status
-            msg, data = checked.message, checked.message['dados']
-            self._save_geometry(msg['id'], data['ativo'], msg['plano_id'], msg['revisao_base'],
-                                data['cenario_id'], data['referencia_inicial'], data['preco_objetivo'],
-                                source=data['fonte'], observed_at=_time(data['observado_em'], '$.dados.observado_em'),
-                                valid_until=_time(data['validade'], '$.dados.validade'), now=now)
+            msg, data = checked.message, checked.message['data']
+            self._save_geometry(msg['id'], data['asset'], msg['plan_id'], msg['base_revision'],
+                                data['scenario_id'], data['initial_reference'], data['target_price'],
+                                source=data['source'], observed_at=_time(data['observed_at'], '$.data.observed_at'),
+                                valid_until=_time(data['valid_until'], '$.data.valid_until'), now=now)
             self._db.execute('INSERT INTO integration_geometry_wire VALUES (?,?,?,?)',
                              (self.account, self.session, msg['id'], preview.raw))
-            return 'APLICADO'
+            return 'APPLIED'
 
-    def export_geometry(self, identifier, *, ativo=None, plano_id=None):
+    def export_geometry(self, identifier, *, asset=None, plan_id=None):
         with self._reading():
             now = _utc(self.clock())
-            packet = self.export_state(identifier, ativo=ativo, plano_id=plano_id, detalhado=True)
-            data = packet['dados']
+            packet = self.export_state(identifier, asset=asset, plan_id=plan_id, detailed=True)
+            data = packet['data']
             histories = self.geometry_history()
-            contexts = {row['plano_id']: row['vigente'] for row in data['contexto']}
-            plans = {row['plano_id']: row for row in data['planos']}
+            contexts = {row['plan_id']: row['current'] for row in data['context']}
+            plans = {row['plan_id']: row for row in data['plans']}
             scopes = {key: records for key, records in histories.items()
-                      if key[1] in plans and (ativo is None or key[0] == ativo)}
+                      if key[1] in plans and (asset is None or key[0] == asset)}
             for key, head in plans.items():
-                for case in contexts[key]['cenarios']:
-                    scopes.setdefault((head['ativo'], key, head['revisao'], case['id']), ())
+                for case in contexts[key]['scenarios']:
+                    scopes.setdefault((head['asset'], key, head['revision'], case['id']), ())
             originals = dict(self._db.execute(
                 'SELECT id,raw FROM integration_geometry_wire WHERE account=? AND session=?',
                 (self.account, self.session)))
             out = []
             for (asset, plan, revision, scenario), records in scopes.items():
                 head = plans[plan]
-                case = next((row for row in contexts[plan]['cenarios'] if row['id'] == scenario), {})
-                side = case.get('lado') if revision == head['revisao'] else None
+                case = next((row for row in contexts[plan]['scenarios'] if row['id'] == scenario), {})
+                side = case.get('side') if revision == head['revision'] else None
                 latest = records[-1] if records else None
                 state = None
-                if head['estado'] == 'invalidado' or case.get('estado') == 'invalidado':
-                    state = 'INVALIDADO'
-                elif revision != head['revisao']:
-                    state = 'REVISAO_HISTORICA'
-                elif head['estado'] == 'expirado' or case.get('estado') == 'expirado' or (latest and not latest.valid_at(now)):
-                    state = 'VENCIDO'
-                observations = [row for row in data['observacoes'] if row['ativo'] == asset]
-                if any(row['campo'] == 'preco' and self.price_disputed(row) for row in observations):
-                    state = state or 'DESCONHECIDO'
+                if head['state'] == 'invalidated' or case.get('state') == 'invalidated':
+                    state = 'INVALIDATED'
+                elif revision != head['revision']:
+                    state = 'HISTORICAL_REVISION'
+                elif head['state'] == 'expired' or case.get('state') == 'expired' or (latest and not latest.valid_at(now)):
+                    state = 'EXPIRED'
+                observations = [row for row in data['observations'] if row['asset'] == asset]
+                if any(row['field'] == 'price' and self.price_disputed(row) for row in observations):
+                    state = state or 'UNKNOWN'
                     observations = []
                 motion = geometry(side, latest.reference if latest and not state else None,
                                   latest.target if latest and not state else None, observations, now)
                 out.append({
-                    'ativo': asset, 'plano_id': plan, 'revisao': revision, 'cenario_id': scenario,
-                    'lado': side, 'estado': state or motion['state'],
-                    'historico': [{
-                        'id': row.id, 'fonte': row.source,
-                        'referencia_inicial': _geometry_text(row.reference), 'preco_objetivo': _geometry_text(row.target),
-                        'observado_em': row.observed_at.isoformat(), 'validade': row.valid_until.isoformat(),
-                        'aplicado_em': row.recorded_at.isoformat(),
-                        'mensagem_original': decode_geometry(originals[row.id]) if row.id in originals else None,
+                    'asset': asset, 'plan_id': plan, 'revision': revision, 'scenario_id': scenario,
+                    'side': side, 'state': state or motion['state'],
+                    'history': [{
+                        'id': row.id, 'source': row.source,
+                        'initial_reference': _geometry_text(row.reference), 'target_price': _geometry_text(row.target),
+                        'observed_at': row.observed_at.isoformat(), 'valid_until': row.valid_until.isoformat(),
+                        'applied_at': row.recorded_at.isoformat(),
+                        'original_message': decode_geometry(originals[row.id]) if row.id in originals else None,
                     } for row in records],
-                    'ultimo_preco_valido': _geometry_text(motion['price']), 'observacao': motion['observation'],
-                    'geometria': {key: _geometry_text(motion[value]) for key, value in (
-                        ('total', 'total'), ('percorrido', 'traveled'), ('restante', 'remaining'),
-                        ('consumido_percentual', 'percent'))},
+                    'last_valid_price': _geometry_text(motion['price']), 'observation': motion['observation'],
+                    'geometry': {key: _geometry_text(motion[value]) for key, value in (
+                        ('total', 'total'), ('traveled', 'traveled'), ('remaining', 'remaining'),
+                        ('consumed_percent', 'percent'))},
                 })
             packet['schema'] = GEOMETRY_VERSION
-            data['geometrias'] = out
+            data['geometries'] = out
             validate_geometry_state(packet)
             return packet
 
@@ -866,10 +886,14 @@ class IntegratedTreasury:
         if position_id is not None:
             position = active.get(position_id)
             _require(position is not None and (position.asset, position.trade) == (terms.asset, terms.operation_id),
-                     'ADICAO_SEM_POSICAO_COMPATIVEL', position_id)
+                     'ADDITION_WITHOUT_COMPATIBLE_POSITION', position_id)
             return position.side
-        linked = dict(self._db.execute('SELECT commitment,position_id FROM integration_reservations WHERE account=?',
-                                       (self.account,)))
+        linked = dict(self._db.execute(
+            '''SELECT commitment,position_id FROM integration_reservation_events e WHERE account=?
+               AND seq=(SELECT MAX(seq) FROM integration_reservation_events x
+                        WHERE x.account=e.account AND x.commitment=e.commitment)''',
+            (self.account,),
+        ))
         pending = {('posicao', linked[item.id]) if linked.get(item.id) else ('compromisso', item.id)
                    for item in view.commitments if item.asset == terms.asset and item.pending_quantity > 0
                    and linked.get(item.id) not in active}
@@ -879,7 +903,7 @@ class IntegratedTreasury:
                 return
             pending.discard(('posicao', bound) if bound else ('compromisso', existing))
         _require(opened.get((terms.asset, config.operational_day), 0) + len(pending) < 2,
-                 'LIMITE_POSICOES_DIA', terms.asset)
+                 'DAILY_POSITION_LIMIT', terms.asset)
 
     def authorize(self, command, intent_id, quote, *, authorized=False, position_id=None):
         return self._authorize(command, intent_id, quote, authorized=authorized, position_id=position_id)
@@ -888,11 +912,11 @@ class IntegratedTreasury:
         return self._authorize(command, intent_id, quote, authorized=authorized, order_id=order_id)
 
     def _authorize(self, command, intent_id, quote, *, authorized, order_id=None, position_id=None):
-        _require(authorized is True, 'AUTORIZACAO_EXIGIDA', intent_id)
+        _require(authorized is True, 'AUTHORIZATION_REQUIRED', intent_id)
         with self._transaction():
             payload = _dump(('autorizar', intent_id, quote, order_id) if position_id is None
                             else ('autorizar', intent_id, quote, order_id, position_id))
-            if quote.cost_basis == 'PREMISSAS_LOCAIS':
+            if quote.cost_basis == 'LOCAL_PREMISES':
                 legacy = json.loads(payload)
                 for field in ('cost_basis', 'cost_id', 'projected_capacity'):
                     legacy[2]['value'].pop(field)
@@ -901,35 +925,35 @@ class IntegratedTreasury:
             if existing is not None:
                 return existing
             intent = self._messages().get(intent_id)
-            _require(intent is not None and intent['tipo'] == 'INTENCAO', 'INTENCAO_DESCONHECIDA', intent_id)
-            requested = intent['dados']
+            _require(intent is not None and intent['type'] == 'INTENT', 'UNKNOWN_INTENT', intent_id)
+            requested = intent['data']
             _require((quote.plan, quote.revision, quote.scenario, quote.selected) ==
-                     (intent.get('plano_id'), intent.get('revisao_base'), requested.get('cenario_id'),
-                      requested['quantidade']), 'INTENCAO_DIVERGENTE', intent_id)
+                     (intent.get('plan_id'), intent.get('base_revision'), requested.get('scenario_id'),
+                      requested['quantity']), 'INTENT_MISMATCH', intent_id)
             current = self.quote(quote.plan, quote.revision, quote.scenario, selected=quote.selected,
                                  goal=quote.goal, operation=quote.operation)
             previous = self._db.execute(
                 'SELECT 1 FROM integration_authorizations WHERE account=? AND intent=?',
                 (self.account, intent_id),
             ).fetchone()
-            _require(previous is None, 'INTENCAO_JA_RESERVADA', intent_id)
-            _require(current.pricing_version == quote.pricing_version, 'EVIDENCIA_SUPERADA', intent_id)
-            _require(current.financial_version == quote.financial_version, 'SNAPSHOT_OBSOLETO', intent_id)
-            _require(current == quote, 'COTACAO_DIVERGENTE', intent_id)
-            _require(current.allocation is not None, 'PARTICIPACAO_INADMISSIVEL', intent_id)
+            _require(previous is None, 'INTENT_ALREADY_RESERVED', intent_id)
+            _require(current.pricing_version == quote.pricing_version, 'SUPERSEDED_EVIDENCE', intent_id)
+            _require(current.financial_version == quote.financial_version, 'OBSOLETE_SNAPSHOT', intent_id)
+            _require(current == quote, 'QUOTE_MISMATCH', intent_id)
+            _require(current.allocation is not None, 'INADMISSIBLE_PARTICIPATION', intent_id)
             price = self._pricing_version(current.pricing_version)
-            limit = Decimal(requested['preco_limite'])
-            _require((requested['ativo'], requested['lado']) ==
-                     (price.asset, 'compra' if price.direction == 1 else 'venda')
+            limit = Decimal(requested['limit_price'])
+            _require((requested['asset'], requested['side']) ==
+                     (price.asset, 'buy' if price.direction == 1 else 'sell')
                      and (limit <= price.adverse.entry if price.direction == 1 else limit >= price.adverse.entry),
-                     'PRECO_FORA_DA_EVIDENCIA', intent_id)
+                     'PRICE_OUTSIDE_EVIDENCE', intent_id)
             external = ExternalLimit(self.account, price.asset, price.external_quantity, price.evidence)
             terms = Terms('reserva-' + intent_id, price.asset, quote.operation or 'op-' + price.asset,
                           quote.selected, current.allocation)
             basis = terms.quantity
             if order_id is None:
                 side = self._check_position_quota(terms, position_id)
-                _require(side is None or side == requested['lado'], 'ADICAO_SEM_POSICAO_COMPATIVEL',
+                _require(side is None or side == requested['side'], 'ADDITION_WITHOUT_COMPATIBLE_POSITION',
                          position_id or intent_id)
                 version = self._finance.reserve(command, self.account, terms, external,
                                                  expected_version=current.financial_version)
@@ -937,14 +961,16 @@ class IntegratedTreasury:
                     'INSERT INTO integration_reservations VALUES (?,?,?,NULL,?,?,?,?)',
                     (self.account, intent_id, terms.id, position_id, current.pricing_version, _dump(terms), version),
                 )
+                self._append_reservation(intent_id, terms.id, None, position_id, current.pricing_version,
+                                         None, terms, version, 'human', 'reserve')
             else:
                 binding = self._reservation(order_id)
                 _require(binding is not None and binding[1] == current.pricing_version,
-                         'ALTERACAO_SEM_BASE_COMUM', order_id)
+                         'AMENDMENT_WITHOUT_COMMON_BASIS', order_id)
                 item = next(row for row in self._finance.view(self.account).commitments if row.id == binding[0])
                 _require((item.asset, item.operation_id) == (terms.asset, terms.operation_id)
                          and item.pending_quantity > 0 and not item.cancellation_requested,
-                         'ALTERACAO_INCOMPATIVEL', order_id)
+                         'INCOMPATIBLE_AMENDMENT', order_id)
                 self._check_position_quota(terms, None, existing=item.id)
                 with localcontext(CONTEXT):
                     allocation = Allocation(*(a + b for a, b in zip(astuple(item.pending), astuple(terms.allocation))))
@@ -953,9 +979,12 @@ class IntegratedTreasury:
                                 allocation=allocation)
                 version = self._finance.amend(command, self.account, terms, external,
                                                expected_version=current.financial_version)
-                self._db.execute('UPDATE integration_reservations SET terms=?,financial_version=?'
-                                 ' WHERE account=? AND commitment=?',
-                                 (_dump(terms), version, self.account, terms.id))
+                previous = self._db.execute(
+                    'SELECT terms FROM integration_reservation_events WHERE account=? AND commitment=? ORDER BY seq DESC LIMIT 1',
+                    (self.account, terms.id),
+                ).fetchone()
+                self._append_reservation(intent_id, terms.id, order_id, position_id, current.pricing_version,
+                                         None if previous is None else previous[0], terms, version, 'human', 'amend')
             self._db.execute('INSERT INTO integration_terms VALUES (?,?,?,?,?,?,?)',
                              (self.account, terms.id, version, _utc(self.clock()).isoformat(),
                               current.pricing_version, basis, _dump(terms)))
@@ -967,7 +996,7 @@ class IntegratedTreasury:
         row = self._db.execute('SELECT body,version FROM integration_commands WHERE account=? AND command=?',
                                (self.account, command)).fetchone()
         if row is not None:
-            _require(row[0] == payload, 'CONFLITO_DE_EVENTO', command)
+            _require(row[0] == payload, 'EVENT_CONFLICT', command)
             return row[1]
         return None
 
@@ -977,7 +1006,9 @@ class IntegratedTreasury:
 
     def _reservation(self, order_id):
         return self._db.execute(
-            'SELECT commitment,price_seq,terms FROM integration_reservations WHERE account=? AND order_id=?',
+            '''SELECT commitment,price_seq,terms FROM integration_reservation_events e WHERE account=? AND order_id=?
+               AND seq=(SELECT MAX(seq) FROM integration_reservation_events x
+                        WHERE x.account=e.account AND x.commitment=e.commitment)''',
             (self.account, order_id),
         ).fetchone()
 
@@ -1007,12 +1038,14 @@ class IntegratedTreasury:
 
     def movement_for(self, event_id):
         with self._reading():
-            row = self._db.execute('SELECT movement FROM integration_facts WHERE account=? AND id=?',
-                                   (self.account, event_id)).fetchone()
+            row = self._db.execute(
+                'SELECT movement FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
+                (self.account, event_id),
+            ).fetchone()
             journal = self._finance.view(self.account).journal.records
             movement = next((record for record in reversed(journal) if isinstance(record, Movement)
                              and row and record.economic_id == row[0]), None)
-            _require(movement is not None, 'MOVIMENTO_DESCONHECIDO', event_id)
+            _require(movement is not None, 'UNKNOWN_MOVEMENT', event_id)
             return movement
 
     def apply(self, originals, *, authorized, confirmed_ids=(), reviewed=None):
@@ -1022,42 +1055,42 @@ class IntegratedTreasury:
             preview = self._ops.preview(originals, now=now.isoformat())
             if reviewed is not None:
                 _require(reviewed.originals == originals and reviewed.snapshot == self._import_snapshot()
-                         and reviewed.review == preview, 'PREVIA_OBSOLETA', 'Gere uma nova prévia.')
+                         and reviewed.review == preview, 'OBSOLETE_PREVIEW', 'Generate a new preview.')
             result = self._ops.apply(preview, authorized=authorized, now=now.isoformat(),
                                      confirmed_ids=confirmed_ids)
             if result.applied:
                 for item in result.items:
-                    if item.status != 'APLICADO':
+                    if item.status != 'APPLIED':
                         continue
-                    if item.message['tipo'] in {'ORDEM', 'FILL', 'ENCERRAMENTO_PL'}:
+                    if item.message['type'] in {'ORDER', 'FILL', 'CLOSE_PNL'}:
                         self._db.execute('SAVEPOINT bridge_fact')
                         try:
                             self._bridge(item.message, now)
                         except TreasuryError as error:
                             self._db.execute('ROLLBACK TO bridge_fact')
-                            if error.code in {'HISTORICO_INCONSISTENTE', 'PROJECAO_INCONSISTENTE'}:
+                            if error.code in {'INCONSISTENT_HISTORY', 'INCONSISTENT_PROJECTION'}:
                                 raise
-                            self._record_link(item.message, item.message.get('posicao_id'), None, None,
+                            self._record_link(item.message, item.message.get('position_id'), None, None,
                                               None, error.code)
                         self._db.execute('RELEASE bridge_fact')
-                    elif item.message['tipo'] == 'CALCULO_SOLICITACAO':
+                    elif item.message['type'] == 'CALCULATION_REQUEST':
                         self._store_calculation(item.message, now)
         return result
 
     def _store_calculation(self, request, now):
-        data = request['dados']
-        plan = request['plano_id']
-        context = self._ops.export_state('contexto-calculo', now=now.isoformat(), plano_id=plan)['dados']
-        current = context['contexto'][0]['vigente']
-        scenario = next(item for item in current['cenarios'] if item['id'] == data['cenario_id'])
+        data = request['data']
+        plan = request['plan_id']
+        context = self._ops.export_state('context-calculo', now=now.isoformat(), plan_id=plan)['data']
+        current = context['context'][0]['current']
+        scenario = next(item for item in current['scenarios'] if item['id'] == data['scenario_id'])
         profile = None
         extra = []
         result = None
         wire_inputs = dict(data)
         try:
-            selected = data.get('selecionada')
-            goal = data.get('objetivo')
-            preview = self.quote(plan, request['revisao_base'], scenario['id'],
+            selected = data.get('selected')
+            goal = data.get('objective')
+            preview = self.quote(plan, request['base_revision'], scenario['id'],
                                  selected=selected, goal=Decimal(goal) if goal is not None else None)
             extra = list(preview.reasons)
             if preview.calculation is not None:
@@ -1066,35 +1099,35 @@ class IntegratedTreasury:
                 _, tariff = self.tariff_cost(financial.session.config, p.asset, p.direction)
                 profile = LocalProfile(f'snapshot-{preview.financial_version}', p.instrument, tariff or p.costs,
                                        p.provision(), financial.risk.operation_capacity, financial.risk.free)
-                model = p.adverse if data['modalidade'] == 'risco' else p.conservative
-                wire_inputs.update(entrada=format(model.entry, 'f'), saida=format(model.exit, 'f'),
-                                   saida_adversa=format(p.adverse.exit, 'f'))
-                if data['modalidade'] == 'capital':
+                model = p.adverse if data['calculation_mode'] == 'risk' else p.conservative
+                wire_inputs.update(entry=format(model.entry, 'f'), exit=format(model.exit, 'f'),
+                                   adverse_exit=format(p.adverse.exit, 'f'))
+                if data['calculation_mode'] == 'capital':
                     outcome = preview.calculation
                     result = calculate(None, scenario, wire_inputs)
-                    result.update(status=outcome.status, motivos=[], requerida=outcome.required_quantity,
-                                  admissivel=outcome.admissible_quantity, selecionada=outcome.selected_quantity,
-                                  objetivo_status=outcome.objective_status, selecao_status=outcome.selection_status,
-                                  quantidade_risco=outcome.risk_quantity,
-                                  configuracoes=[profile.id, profile.instrument.id, profile.costs.id],
-                                  premissas_utilizadas={
+                    result.update(status=outcome.status, reasons=[], required=outcome.required_quantity,
+                                  admissible=outcome.admissible_quantity, selected=outcome.selected_quantity,
+                                  objective_status=outcome.objective_status, selection_status=outcome.selection_status,
+                                  risk_quantity=outcome.risk_quantity,
+                                  configurations=[profile.id, profile.instrument.id, profile.costs.id],
+                                  premises_used={
                                       key: value for key, value in wire_inputs.items()
-                                      if key in {'entrada', 'saida', 'saida_adversa', 'objetivo', 'selecionada'}
+                                      if key in {'entry', 'exit', 'adverse_exit', 'objective', 'selected'}
                                   })
                     if p.provision() is not None:
-                        result['configuracoes'].append(p.evidence.id)
+                        result['configurations'].append(p.evidence.id)
                     _amounts(result, outcome.calculation)
                 else:
                     result = calculate(profile, scenario, wire_inputs)
-                result['configuracoes'].extend(item for item in (
-                    profile.id, f'precos-{preview.pricing_version}') if item not in result['configuracoes'])
+                result['configurations'].extend(item for item in (
+                    profile.id, f'precos-{preview.pricing_version}') if item not in result['configurations'])
         except (TreasuryError, CalculationError) as error:
             extra.append(error.code)
         if result is None:
             result = calculate(None, scenario, wire_inputs)
-        result['motivos'] = list(dict.fromkeys((*result['motivos'], *extra)))
-        if extra and data['modalidade'] in {'risco', 'capital'}:
-            result['status'] = 'ADMISSIBILIDADE_INDETERMINADA'
+        result['reasons'] = list(dict.fromkeys((*result['reasons'], *extra)))
+        if extra and data['calculation_mode'] in {'risk', 'capital'}:
+            result['status'] = 'ADMISSIBILITY_UNDETERMINED'
         self._db.execute('INSERT INTO integration_calculations VALUES (?,?,?)',
                          (self.account, request['id'], json.dumps(result, ensure_ascii=False)))
 
@@ -1105,149 +1138,185 @@ class IntegratedTreasury:
             _require(row is not None, 'UNKNOWN_REFERENCE', request_id)
             reference = self._messages()[request_id]
             return self._ops._session._export(
-                'CALCULO_RESULTADO', identifier, self.clock().isoformat(), json.loads(row[0]) | {'solicitacao_id': request_id},
-                plano_id=reference['plano_id'], revisao_base=reference['revisao_base'],
+                'CALCULATION_RESULT', identifier, self.clock().isoformat(), json.loads(row[0]) | {'request_id': request_id},
+                plan_id=reference['plan_id'], base_revision=reference['base_revision'],
             )
 
     def _record_link(self, event, position, commitment, movement, financial_fact, reason):
         self._db.execute('INSERT INTO integration_facts VALUES (?,?,?,?,?,?,?,NULL)',
                          (self.account, event['id'], position, commitment, movement, financial_fact, reason))
+        self._append_fact_event(event['id'], position, commitment, movement, financial_fact, reason, None, None, 'human')
+
+    def _append_reservation(self, intent, commitment, order_id, position_id, price_seq,
+                            previous_terms, terms, version, actor, reason):
+        self._db.execute(
+            'INSERT INTO integration_reservation_events(account,intent,commitment,order_id,position_id,price_seq,'
+            'previous_terms,terms,financial_version,actor,reason,applied_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+            (self.account, intent, commitment, order_id, position_id, price_seq, previous_terms, _dump(terms),
+             version, actor, reason, _utc(self.clock()).isoformat()),
+        )
+
+    def _reservation_event(self, commitment):
+        return self._db.execute(
+            'SELECT intent,commitment,order_id,position_id,price_seq,terms,financial_version '
+            'FROM integration_reservation_events WHERE account=? AND commitment=? ORDER BY seq DESC LIMIT 1',
+            (self.account, commitment),
+        ).fetchone()
+
+    def _append_fact_event(self, identifier, position, commitment, movement, financial_fact, reason,
+                           previous_resolved_by, resolved_by, actor):
+        self._db.execute(
+            'INSERT INTO integration_fact_events(account,id,position_id,commitment,movement,financial_fact,'
+            'reason,previous_resolved_by,resolved_by,actor,applied_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            (self.account, identifier, position, commitment, movement, financial_fact, reason,
+             previous_resolved_by, resolved_by, actor, _utc(self.clock()).isoformat()),
+        )
+
+    def _fact_event(self, identifier):
+        return self._db.execute(
+            'SELECT id,position_id,commitment,movement,financial_fact,reason,resolved_by '
+            'FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
+            (self.account, identifier),
+        ).fetchone()
 
     def _bridge(self, event, now):
-        kind, data = event['tipo'], event['dados']
-        if kind == 'ENCERRAMENTO_PL' and 'corrige' in event:
+        kind, data = event['type'], event['data']
+        if kind == 'CLOSE_PNL' and 'corrects' in event:
             self._correct_report(event, now)
             return
-        if kind == 'FILL' and 'corrige' in event:
+        if kind == 'FILL' and 'corrects' in event:
             self._correct_reduction(event, now)
             return
-        if kind == 'ORDEM' and data['acao'] == 'registrar':
+        if kind == 'ORDER' and data['action'] == 'register':
             self._order(event)
             return
         messages = self._messages()
-        order = next((item for item in messages.values() if item['tipo'] == 'ORDEM'
-                      and item['dados']['acao'] == 'registrar' and 'corrige' not in item
-                      and item['ordem_id'] == event.get('ordem_id')), None) if 'ordem_id' in event else None
-        binding = self._reservation(event.get('ordem_id'))
-        if kind == 'ORDEM':
-            if binding and data['acao'] in ('solicitar_cancelamento', 'cancelar'):
+        order = next((item for item in messages.values() if item['type'] == 'ORDER'
+                      and item['data']['action'] == 'register' and 'corrects' not in item
+                      and item['order_id'] == event.get('order_id')), None) if 'order_id' in event else None
+        binding = self._reservation(event.get('order_id'))
+        if kind == 'ORDER':
+            if binding and data['action'] in ('request_cancel', 'cancel'):
                 supersedes = None
-                if 'corrige' in event:
+                if 'corrects' in event:
                     original = self._db.execute(
-                        'SELECT commitment,financial_fact FROM integration_facts WHERE account=? AND id=?',
-                        (self.account, event['corrige']),
+                        'SELECT commitment,financial_fact FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
+                        (self.account, event['corrects']),
                     ).fetchone()
                     _require(original is not None and original[0] == binding[0] and original[1] is not None,
-                             'ORDEM_A_CONCILIAR', event['id'])
+                             'ORDER_PENDING_RECONCILIATION', event['id'])
                     supersedes = original[1]
-                fact_kind = FactKind.CANCEL if data['acao'] == 'cancelar' else FactKind.REQUEST_CANCEL
-                fact = Fact('op-' + event['id'], binding[0], fact_kind, _time(data['horario'], '$.horario'),
+                fact_kind = FactKind.CANCEL if data['action'] == 'cancel' else FactKind.REQUEST_CANCEL
+                fact = Fact('op-' + event['id'], binding[0], fact_kind, _time(data['timestamp'], '$.timestamp'),
                             supersedes=supersedes, discovered_at=now)
                 self._finance.record_fact(self.account, fact)
                 self._record_link(event, None, binding[0], None, fact.id, None)
-            elif binding and binding[1] is not None and data['acao'] == 'alterar' and 'corrige' not in event and order:
+            elif binding and binding[1] is not None and data['action'] == 'amend' and 'corrects' not in event and order:
                 terms = _read_wire(json.loads(binding[2]))
                 price = self._pricing_version(binding[1])
-                limit = Decimal(data.get('preco_limite', order['dados']['preco_limite']))
-                valid = (data.get('quantidade', terms.quantity) == terms.quantity
+                limit = Decimal(data.get('limit_price', order['data']['limit_price']))
+                valid = (data.get('quantity', terms.quantity) == terms.quantity
                          and (limit <= price.adverse.entry if price.direction == 1 else limit >= price.adverse.entry))
-                self._record_link(event, None, binding[0], None, None, None if valid else 'ORDEM_A_CONCILIAR')
+                self._record_link(event, None, binding[0], None, None, None if valid else 'ORDER_PENDING_RECONCILIATION')
             else:
                 self._record_link(event, None, binding[0] if binding else None, None, None,
-                                  'ORDEM_A_CONCILIAR')
+                                  'ORDER_PENDING_RECONCILIATION')
             return
         self._execution(event, order, binding, messages, now)
 
     def _correct_reduction(self, event, now):
-        data = event['dados']
+        data = event['data']
         row = self._db.execute(
-            'SELECT position_id,movement FROM integration_facts WHERE account=? AND id=?',
-            (self.account, event['corrige']),
+            'SELECT position_id,movement FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
+            (self.account, event['corrects']),
         ).fetchone()
-        _require(row is not None and row[1] is not None, 'FATO_A_RECONCILIAR', event['id'])
+        _require(row is not None and row[1] is not None, 'FACT_PENDING_RECONCILIATION', event['id'])
         position, movement_id = row
         journal = self._finance.view(self.account).journal.records
         movement = next((item for item in reversed(journal) if isinstance(item, Movement)
                          and item.economic_id == movement_id), None)
-        prior = self._messages()[event['corrige']]['dados']
+        prior = self._messages()[event['corrects']]['data']
         _require(movement is not None and movement.kind is MovementKind.REDUCTION
-                 and movement.quantity == data['quantidade']
-                 and _utc(_time(data['horario'], '$.horario')) == _utc(_time(prior['horario'], '$.horario')),
-                 'FILL_CORRIGIDO_A_CONCILIAR', event['id'])
-        raw_price = data['preco']
+                 and movement.quantity == data['quantity']
+                 and _utc(_time(data['timestamp'], '$.timestamp')) == _utc(_time(prior['timestamp'], '$.timestamp')),
+                 'CORRECTED_FILL_PENDING_RECONCILIATION', event['id'])
+        raw_price = data['price']
         corrected = replace(movement, id='op-' + event['id'], supersedes=movement.id,
                             stamp=replace(movement.stamp, discovered_at=now, reconciled_at=None, applied_at=now),
                             price=Decimal(raw_price) if raw_price is not None else None, costs_complete=False)
         self._finance.reconcile('diario-' + event['id'], self.account, corrected)
-        self._record_link(event, position, None, movement_id, None, 'CONCILIACAO_PENDENTE')
+        self._record_link(event, position, None, movement_id, None, 'RECONCILIATION_PENDING')
 
     def _correct_report(self, event, now):
-        data = event['dados']
+        data = event['data']
         original = self._db.execute(
-            'SELECT position_id,movement FROM integration_facts WHERE account=? AND id=?',
-            (self.account, event['corrige']),
+            'SELECT position_id,movement FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
+            (self.account, event['corrects']),
         ).fetchone()
-        _require(original is not None and original[1] is not None, 'FATO_A_RECONCILIAR', event['id'])
+        _require(original is not None and original[1] is not None, 'FACT_PENDING_RECONCILIATION', event['id'])
         position, movement_id = original
         journal = self._finance.view(self.account).journal.records
         report = next((row for row in reversed(journal) if isinstance(row, Report)
                        and row.reduction_id == movement_id), None)
-        _require(report is not None and data['quantidade'] == report.quantity,
-                 'CORRECAO_DE_QUANTIDADE_A_CONCILIAR', event['id'])
-        prior = self._messages()[event['corrige']]['dados']
-        _require(data.get('fill_id') == prior.get('fill_id') and data['horario'] == prior['horario'],
-                 'VINCULO_DA_CORRECAO_DIVERGENTE', event['id'])
+        _require(report is not None and data['quantity'] == report.quantity,
+                 'QUANTITY_CORRECTION_PENDING_RECONCILIATION', event['id'])
+        prior = self._messages()[event['corrects']]['data']
+        _require(data.get('fill_id') == prior.get('fill_id') and data['timestamp'] == prior['timestamp'],
+                 'CORRECTION_LINK_MISMATCH', event['id'])
         record = replace(report, id='relato-' + event['id'], supersedes=report.id,
                          stamp=replace(report.stamp, discovered_at=now, reconciled_at=None, applied_at=now),
-                         amount=Decimal(data['pl']), base=ResultBase(data['base']), source=event['origem'])
+                         amount=Decimal(data['pnl']), base=ResultBase(data['base']), source=event['origin'])
         self._finance.reconcile('diario-' + event['id'], self.account, record)
-        self._record_link(event, position, None, movement_id, None, 'CONCILIACAO_PENDENTE')
+        self._record_link(event, position, None, movement_id, None, 'RECONCILIATION_PENDING')
 
     def _order(self, event):
-        data = event['dados']
+        data = event['data']
         row = self._db.execute(
-            'SELECT commitment,order_id,terms,position_id FROM integration_reservations WHERE account=? AND intent=?',
-            (self.account, data.get('intencao_id')),
+            '''SELECT commitment,order_id,terms,position_id FROM integration_reservation_events e
+               WHERE account=? AND intent=? AND seq=(SELECT MAX(seq) FROM integration_reservation_events x
+               WHERE x.account=e.account AND x.commitment=e.commitment)''',
+            (self.account, data.get('intent_id')),
         ).fetchone()
         commitment = None
         reason = None
-        if data['efeito_posicao'] != 'reduzir':
-            if row is None or row[1] is not None or 'corrige' in event:
-                reason = 'ORDEM_SEM_RESERVA_VINCULADA'
+        if data['position_effect'] != 'reduce':
+            if row is None or row[1] is not None or 'corrects' in event:
+                reason = 'ORDER_WITHOUT_LINKED_RESERVATION'
             else:
                 terms = _read_wire(json.loads(row[2]))
-                intended = self._messages()[data['intencao_id']]['dados']
-                if ((row[3] is not None and (data['posicao_id'] != row[3] or data['efeito_posicao'] != 'aumentar')) or
-                        (data['ativo'], data['operacao_id'], data['quantidade'], data['lado'], Decimal(data['preco_limite'])) !=
-                        (terms.asset, terms.operation_id, terms.quantity, intended['lado'],
-                         Decimal(intended['preco_limite']))):
-                    reason = 'ORDEM_DIVERGENTE_DA_RESERVA'
+                intended = self._messages()[data['intent_id']]['data']
+                if ((row[3] is not None and (data['position_id'] != row[3] or data['position_effect'] != 'increase')) or
+                        (data['asset'], data['operation_id'], data['quantity'], data['side'], Decimal(data['limit_price'])) !=
+                        (terms.asset, terms.operation_id, terms.quantity, intended['side'],
+                         Decimal(intended['limit_price']))):
+                    reason = 'ORDER_RESERVATION_MISMATCH'
                 else:
                     commitment = row[0]
-                    self._db.execute(
-                        'UPDATE integration_reservations SET order_id=?,position_id=? WHERE account=? AND commitment=?',
-                        (event['ordem_id'], data['posicao_id'], self.account, commitment),
+                    previous = self._reservation_event(commitment)
+                    self._append_reservation(
+                        previous[0], commitment, event['order_id'], data['position_id'], previous[4],
+                        previous[5], _read_wire(json.loads(previous[5])), previous[6], 'human', 'bind_order',
                     )
-        self._record_link(event, data['posicao_id'], commitment, None, None, reason)
+        self._record_link(event, data['position_id'], commitment, None, None, reason)
 
     def _execution(self, event, order, binding, messages, now):
-        kind, data = event['tipo'], event['dados']
-        position = order['dados']['posicao_id'] if order else event.get('posicao_id')
+        kind, data = event['type'], event['data']
+        position = order['data']['position_id'] if order else event.get('position_id')
         known_order = order or next((item for item in messages.values()
-                                    if item['tipo'] == 'ORDEM' and item['dados']['acao'] == 'registrar'
-                                    and item['dados']['posicao_id'] == position
-                                    and item['dados']['efeito_posicao'] != 'reduzir'), None)
-        if known_order is None or 'corrige' in event:
-            self._record_link(event, position, None, None, None, 'FATO_A_RECONCILIAR')
+                                    if item['type'] == 'ORDER' and item['data']['action'] == 'register'
+                                    and item['data']['position_id'] == position
+                                    and item['data']['position_effect'] != 'reduce'), None)
+        if known_order is None or 'corrects' in event:
+            self._record_link(event, position, None, None, None, 'FACT_PENDING_RECONCILIATION')
             return
-        opening = kind == 'FILL' and order['dados']['efeito_posicao'] != 'reduzir'
-        scope = known_order['dados']
-        operation = scope['operacao_id']
-        side = 1 if scope['lado'] == 'compra' else -1
+        opening = kind == 'FILL' and order['data']['position_effect'] != 'reduce'
+        scope = known_order['data']
+        operation = scope['operation_id']
+        side = 1 if scope['side'] == 'buy' else -1
         if not opening and order:
             side = -side
         key = PositionKey(self.account, position, operation, side)
-        at = _time(data['horario'], '$.horario')
+        at = _time(data['timestamp'], '$.timestamp')
         canonical = self._finance.view(self.account).financial.session.config.account_timezone
         stamp = Stamp(at, at.astimezone(canonical).date(), now, None, now)
         record_id = 'op-' + event['id']
@@ -1255,10 +1324,10 @@ class IntegratedTreasury:
         if opening:
             actual = None
             transferred = None
-            if data['preco'] is not None:
-                price = Decimal(data['preco'])
-                actual = _safe_allocation(None, None, price * data['quantidade'])
-            if binding and binding[1] is not None and data['preco'] is not None:
+            if data['price'] is not None:
+                price = Decimal(data['price'])
+                actual = _safe_allocation(None, None, price * data['quantity'])
+            if binding and binding[1] is not None and data['price'] is not None:
                 proof = self._db.execute(
                     'SELECT price_seq,basis,terms FROM integration_terms WHERE account=? AND commitment=?'
                     ' AND authorized_at<=? ORDER BY version DESC LIMIT 1',
@@ -1268,28 +1337,32 @@ class IntegratedTreasury:
                     p = self._pricing_version(proof[0])
                     terms = _read_wire(json.loads(proof[2]))
                     verified = price <= p.adverse.entry if side == 1 else price >= p.adverse.entry
-                    if verified and data['quantidade'] <= proof[1]:
-                        transferred = _portion(terms.allocation, data['quantidade'], proof[1])
+                    if verified and data['quantity'] <= proof[1]:
+                        transferred = _portion(terms.allocation, data['quantity'], proof[1])
                         if transferred is not None:
-                            actual = _safe_allocation(transferred.risk, transferred.margin, price * data['quantidade'])
-            fact = Fact(record_id, binding[0] if binding else record_id, FactKind.FILL, at, data['quantidade'],
+                            actual = _safe_allocation(transferred.risk, transferred.margin, price * data['quantity'])
+            fact = Fact(record_id, binding[0] if binding else record_id, FactKind.FILL, at, data['quantity'],
                         transferred, actual, competence=stamp.competence, discovered_at=now)
             if binding:
                 self._finance.record_fact(self.account, fact)
             else:
-                self._finance.record_external(self.account, fact.commitment_id, scope['ativo'], operation, fact)
+                self._finance.record_external(self.account, fact.commitment_id, scope['asset'], operation, fact)
+                external_terms = Terms(record_id, scope['asset'], operation,
+                                       data['quantity'], Allocation(ZERO, ZERO, ZERO))
                 self._db.execute(
                     'INSERT INTO integration_reservations VALUES (?,?,?,?,?,?,?,?)',
-                    (self.account, record_id, record_id, order['ordem_id'], position,
-                     None, _dump(Terms(record_id, scope['ativo'], operation,
-                     data['quantidade'], Allocation(ZERO, ZERO, ZERO))), self._finance.view(self.account).version),
+                    (self.account, record_id, record_id, order['order_id'], position,
+                     None, _dump(external_terms), self._finance.view(self.account).version),
                 )
+                self._append_reservation(record_id, record_id, order['order_id'], position, None, None,
+                                         external_terms, self._finance.view(self.account).version,
+                                         'human', 'external')
             financial_fact = fact.id
         movement = record_id
         records = []
-        if kind == 'ENCERRAMENTO_PL' and 'fill_id' in data:
-            source = next((item for item in messages.values() if item['tipo'] == 'FILL'
-                           and item['dados']['fill_id'] == data['fill_id'] and 'corrige' not in item), None)
+        if kind == 'CLOSE_PNL' and 'fill_id' in data:
+            source = next((item for item in messages.values() if item['type'] == 'FILL'
+                           and item['data']['fill_id'] == data['fill_id'] and 'corrects' not in item), None)
             movement = 'op-' + source['id'] if source else None
             if movement:
                 prior = next((item for item in self._finance.view(self.account).journal.records
@@ -1298,27 +1371,27 @@ class IntegratedTreasury:
                     key = prior.key
                     stamp = replace(stamp, competence=prior.stamp.competence)
         else:
-            raw_price = data.get('preco')
+            raw_price = data.get('price')
             records.append(Movement(record_id, movement, key, stamp,
                                     MovementKind.ENTRY if opening else MovementKind.REDUCTION,
-                                    data['quantidade'], Decimal(raw_price) if raw_price is not None else None, False))
-        if kind == 'ENCERRAMENTO_PL':
+                                    data['quantity'], Decimal(raw_price) if raw_price is not None else None, False))
+        if kind == 'CLOSE_PNL':
             journal = self._finance.view(self.account).journal.records
             if movement is not None and any(isinstance(row, Report) and row.reduction_id == movement for row in journal):
-                self._record_link(event, position, None, movement, None, 'RELATO_DUPLICADO_A_CONCILIAR')
+                self._record_link(event, position, None, movement, None, 'DUPLICATE_REPORT_PENDING_RECONCILIATION')
                 return
-            records.append(Report('relato-' + event['id'], movement, key, stamp, data['quantidade'],
-                                  Decimal(data['pl']), ResultBase(data['base']), event['origem']))
+            records.append(Report('relato-' + event['id'], movement, key, stamp, data['quantity'],
+                                  Decimal(data['pnl']), ResultBase(data['base']), event['origin']))
         self._finance.reconcile('diario-' + event['id'], self.account, *records)
         self._record_link(event, position, binding[0] if binding else (financial_fact if opening else None),
-                          movement, financial_fact, 'CONCILIACAO_PENDENTE')
+                          movement, financial_fact, 'RECONCILIATION_PENDING')
 
     def settle(self, command, event_id, *, costs_complete, confirmed, charges=(), report_id=None,
                eligible=None, allocations=None):
         """Conciliate a recorded movement. Quantities may be attributed, never cash amounts."""
-        _require(confirmed is True, 'AUTORIZACAO_EXIGIDA', event_id)
+        _require(confirmed is True, 'AUTHORIZATION_REQUIRED', event_id)
         _require(type(costs_complete) is bool and type(charges) is tuple
-                 and (allocations is None or type(allocations) is tuple), 'ENTRADA_INVALIDA', event_id)
+                 and (allocations is None or type(allocations) is tuple), 'INVALID_INPUT', event_id)
         payload = _dump(('conciliar', event_id, costs_complete, charges, report_id, eligible, allocations))
         with self._transaction():
             existing = self._previous_command(command, payload)
@@ -1326,15 +1399,15 @@ class IntegratedTreasury:
                 return existing
             current = self._finance.view(self.account)
             row = self._db.execute(
-                'SELECT position_id,movement FROM integration_facts WHERE account=? AND id=?',
+                'SELECT position_id,movement FROM integration_fact_events WHERE account=? AND id=? ORDER BY seq DESC LIMIT 1',
                 (self.account, event_id),
             ).fetchone()
-            _require(row is not None and row[1] is not None, 'FATO_SEM_VINCULO_CONCILIAVEL', event_id)
+            _require(row is not None and row[1] is not None, 'FACT_WITHOUT_RECONCILABLE_LINK', event_id)
             position, movement_id = row
             journal = current.journal.records
             movement = next((record for record in reversed(journal)
                              if isinstance(record, Movement) and record.economic_id == movement_id), None)
-            _require(movement is not None, 'MOVIMENTO_DESCONHECIDO', event_id)
+            _require(movement is not None, 'UNKNOWN_MOVEMENT', event_id)
             now = self.clock()
 
             def approved(stamp):
@@ -1345,7 +1418,7 @@ class IntegratedTreasury:
             records = [corrected]
             for cost in charges:
                 _require(isinstance(cost, Charge) and cost.key == movement.key
-                         and cost.movement_id == movement_id, 'CUSTO_FORA_DO_MOVIMENTO', event_id)
+                         and cost.movement_id == movement_id, 'COST_OUTSIDE_MOVEMENT', event_id)
                 records.append(cost)
             if report_id is not None:
                 reported = next((record for record in reversed(journal)
@@ -1353,7 +1426,7 @@ class IntegratedTreasury:
                 original = next((record for record in journal if isinstance(record, Report)
                                  and record.id == 'relato-' + report_id), None)
                 _require(original is not None and reported is not None and original.reduction_id == movement_id,
-                         'RELATO_FORA_DO_MOVIMENTO', report_id)
+                         'REPORT_OUTSIDE_MOVEMENT', report_id)
                 records.append(replace(reported, id='relato-' + command,
                                        stamp=approved(reported.stamp), supersedes=reported.id))
             version = self._finance.reconcile('conciliacao-' + command, self.account, *records)
@@ -1366,14 +1439,19 @@ class IntegratedTreasury:
                 )
                 version = self._finance.view(self.account).version
             if ready:
-                self._db.execute(
-                    """UPDATE integration_facts SET resolved_by=? WHERE account=? AND movement=?
-                       AND reason='CONCILIACAO_PENDENTE'""",
-                    (command, self.account, movement_id),
-                )
+                pending_facts = self._db.execute(
+                    """SELECT id, resolved_by FROM integration_fact_events e
+                       WHERE account=? AND movement=? AND reason='RECONCILIATION_PENDING'
+                       AND seq=(SELECT MAX(seq) FROM integration_fact_events x WHERE x.account=e.account AND x.id=e.id)""",
+                    (self.account, movement_id),
+                ).fetchall()
+                for fact_id, previous in pending_facts:
+                    self._append_fact_event(fact_id, None, None, movement_id, None, 'RECONCILIATION_PENDING',
+                                            previous, command, 'reconciliation')
             else:
-                self._db.execute('UPDATE integration_facts SET resolved_by=NULL WHERE account=? AND id=?',
-                                 (self.account, event_id))
+                current = self._fact_event(event_id)
+                self._append_fact_event(event_id, current[1], current[2], current[3], current[4], current[5],
+                                        current[6], None, 'reconciliation')
             self._save_command(command, payload, version)
             return version
 
@@ -1383,7 +1461,7 @@ class IntegratedTreasury:
         if rows:
             return sum(row[0] for row in rows) == quantity
         identifiers = {row[0] for row in self._db.execute(
-            'SELECT commitment FROM integration_reservations WHERE account=? AND position_id=?',
+            '''SELECT commitment FROM integration_reservation_events e WHERE account=? AND position_id=? AND seq=(SELECT MAX(seq) FROM integration_reservation_events x WHERE x.account=e.account AND x.commitment=e.commitment)''',
             (self.account, position),
         )}
         items = {item.id: item for item in self._finance.view(self.account).commitments
@@ -1398,7 +1476,7 @@ class IntegratedTreasury:
         _require(len({key for key, _ in allocations}) == len(allocations)
                  and sum(qty for _, qty in allocations) == quantity
                  and all(key in items and type(qty) is int and 0 < qty <= items[key].open_quantity
-                         for key, qty in allocations), 'ATRIBUICAO_DE_REDUCAO_INVALIDA', movement)
+                         for key, qty in allocations), 'INVALID_REDUCTION_ALLOCATION', movement)
         releases = [(identifier, qty, _portion(items[identifier].opened, qty, items[identifier].open_quantity))
                     for identifier, qty in allocations]
         if any(qty != items[identifier].open_quantity and (
@@ -1426,24 +1504,24 @@ class IntegratedTreasury:
         with self._reading():
             packet = self._ops.export_state(identifier, now=self.clock().isoformat(), **filters)
             projection = self._ops._session.operational_projection()
-            if not packet['dados']['operacional']['eventos'] or not projection.openings:
+            if not packet['data']['operational']['events'] or not projection.openings:
                 return packet
             try:
                 financial = self._finance.view(self.account).financial
             except TreasuryError as error:
-                if error.code == 'SESSAO_DESCONHECIDA':
+                if error.code == 'UNKNOWN_SESSION':
                     return packet
                 raise
             _, violations = self._position_quota(projection, financial.session.config.account_timezone)
-            for item in packet['dados']['operacional']['eventos']:
-                if item['mensagem']['id'] in violations:
-                    item['pendencias'].append('LIMITE_POSICOES_DIA')
+            for item in packet['data']['operational']['events']:
+                if item['message']['id'] in violations:
+                    item['pending'].append('DAILY_POSITION_LIMIT')
             return packet
 
     def _summary(self):
         view = self._finance.view(self.account)
         now = self.clock()
-        operational = self.export_state('consulta-local', detalhado=True)['dados']
+        operational = self.export_state('consulta-local', detailed=True)['data']
         month = view.financial.session.config.operational_day.replace(day=1)
         provision = view.provision(month) if any(policy.month == month for policy in view.policies) else None
         today = view.financial.session.config.operational_day
@@ -1461,7 +1539,7 @@ class IntegratedTreasury:
         ):
             if self._pricing(asset, direction)[1].evidence.status_at(now) is not Verification.VALID:
                 expired.append(asset)
-        return Summary(view, tuple(operational['planos']), operational['operacional'], material,
+        return Summary(view, tuple(operational['plans']), operational['operational'], material,
                        provision, tuple(sorted(set(expired))), gross, net, target)
 
 
@@ -1475,6 +1553,6 @@ def _safe_allocation(*amounts):
     try:
         return Allocation(*amounts)
     except TreasuryError as error:
-        if error.code != 'FORA_DO_DOMINIO_CALCULAVEL':
+        if error.code != 'OUTSIDE_CALCULABLE_DOMAIN':
             raise
         return None

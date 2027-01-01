@@ -1,0 +1,191 @@
+{
+  "plano": {
+    "schema": "strategos/1",
+    "id": "msg-plano",
+    "tipo": "PLANO",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:00:00-03:00",
+    "origem": "agente-simulado",
+    "plano_id": "plano-1",
+    "dados": {
+      "ativo": "SINT3",
+      "revisao": 1,
+      "principal": "Hipótese compradora exclusivamente sintética.",
+      "rival": "A hipótese rival permanece inconclusiva.",
+      "cenarios": [
+        {
+          "id": "cenario-1",
+          "lado": "compra",
+          "entrada": {
+            "minimo": "9.90",
+            "maximo": "10.00",
+            "unidade": "BRL/acao"
+          },
+          "limite_deslocamento": "0.30",
+          "unidade": "BRL/acao",
+          "condicoes": [
+            {
+              "id": "criterio-1",
+              "modo": "interpretativa",
+              "descricao": "Avaliar a evidência sintética no contexto do plano.",
+              "obrigatoria": true
+            }
+          ],
+          "combinacao": "ALL",
+          "estado": "aguardando"
+        }
+      ],
+      "validade": "2026-12-09T16:00:00-03:00",
+      "referencias_metodologicas": [
+        "referencia-sintetica"
+      ]
+    }
+  },
+  "observacao": {
+    "schema": "strategos/1",
+    "id": "msg-observacao",
+    "tipo": "OBSERVACAO",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:20:00-03:00",
+    "origem": "agente-simulado",
+    "dados": {
+      "itens": [
+        {
+          "ativo": "SINT3",
+          "campo": "preco",
+          "valor": "9.95",
+          "unidade": "BRL/acao",
+          "observado_em": "2026-12-09T10:15:00-03:00",
+          "fonte": "fixture-sintetica",
+          "validade": "2026-12-09T12:00:00-03:00",
+          "evidencia_id": null
+        }
+      ]
+    }
+  },
+  "estado": {
+    "schema": "strategos/1",
+    "id": "msg-estado",
+    "tipo": "ESTADO",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:25:00-03:00",
+    "origem": "strategos",
+    "dados": {
+      "snapshot_id": "snapshot-2",
+      "versao": 2,
+      "planos": [
+        {
+          "plano_id": "plano-1",
+          "ativo": "SINT3",
+          "revisao": 1,
+          "estado": "vigente",
+          "mensagem_id": "msg-plano",
+          "validade": "2026-12-09T16:00:00-03:00"
+        }
+      ],
+      "observacoes": [
+        {
+          "ativo": "SINT3",
+          "campo": "preco",
+          "valor": "9.95",
+          "unidade": "BRL/acao",
+          "observado_em": "2026-12-09T10:15:00-03:00",
+          "fonte": "fixture-sintetica",
+          "validade": "2026-12-09T12:00:00-03:00",
+          "evidencia_id": null,
+          "mensagem_id": "msg-observacao"
+        }
+      ],
+      "registros": [
+        {
+          "id": "msg-plano",
+          "tipo": "PLANO",
+          "efeitos": [
+            "PLANO_PROPOSTO"
+          ],
+          "plano_id": "plano-1"
+        },
+        {
+          "id": "msg-observacao",
+          "tipo": "OBSERVACAO",
+          "efeitos": [
+            "OBSERVACAO_ATUALIZADA"
+          ]
+        }
+      ]
+    }
+  },
+  "avaliacao": {
+    "schema": "strategos/1",
+    "id": "msg-avaliacao",
+    "tipo": "AVALIACAO",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:35:00-03:00",
+    "origem": "agente-simulado",
+    "plano_id": "plano-1",
+    "revisao_base": 1,
+    "dados": {
+      "cenario_id": "cenario-1",
+      "condicao_id": "criterio-1",
+      "estado": "inconclusiva",
+      "observado_em": "2026-12-09T10:25:00-03:00",
+      "validade": "2026-12-09T12:00:00-03:00",
+      "justificativa": "Uma observação sintética não resolve a condição interpretativa.",
+      "snapshot_id": "snapshot-2",
+      "observacao_ids": [
+        "msg-observacao"
+      ]
+    }
+  },
+  "revisao": {
+    "schema": "strategos/1",
+    "id": "msg-revisao",
+    "tipo": "REVISAO",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:40:00-03:00",
+    "origem": "agente-simulado",
+    "plano_id": "plano-1",
+    "revisao_base": 1,
+    "dados": {
+      "motivo": "Preservar a hipótese rival na nova revisão sintética.",
+      "principal": "Hipótese compradora sintética mantida sob condição.",
+      "validade": "2026-12-09T16:00:00-03:00"
+    }
+  },
+  "ordem": {
+    "schema": "strategos/1",
+    "id": "msg-ordem",
+    "tipo": "ORDEM",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:30:00-03:00",
+    "origem": "agente-simulado",
+    "ordem_id": "ordem-sintetica",
+    "dados": {
+      "acao": "registrar",
+      "ativo": "SINT3",
+      "lado": "compra",
+      "quantidade": 100,
+      "preco_limite": "9.95",
+      "unidade": "BRL/acao",
+      "declaracao_operador": "Declaração fictícia para testar a confirmação separada."
+    }
+  },
+  "fill": {
+    "schema": "strategos/1",
+    "id": "msg-fill",
+    "tipo": "FILL",
+    "sessao": "sintetica-2026-12-09",
+    "criado_em": "2026-12-09T10:30:00-03:00",
+    "origem": "agente-simulado",
+    "ordem_id": "ordem-sintetica",
+    "dados": {
+      "fill_id": "fill-sintetico",
+      "quantidade": 100,
+      "preco": "9.95",
+      "unidade": "BRL/acao",
+      "horario": "2026-12-09T10:29:00-03:00",
+      "custos": null,
+      "moeda": "BRL"
+    }
+  }
+}

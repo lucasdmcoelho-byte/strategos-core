@@ -2,30 +2,40 @@
 
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
 
 from .calculation_transfer import calculate
+from .wire import normalize_message
 
 
 VERSION = 'strategos/1'
 RADAR_VERSION = 'strategos/1.1'
 OPERATIONS_VERSION = 'strategos/1.2'
 _VERSIONS = (VERSION, RADAR_VERSION, OPERATIONS_VERSION)
-_OPERATIONAL_TYPES = {'INTENCAO', 'ORDEM', 'FILL', 'ENCERRAMENTO_PL'}
+_OPERATIONAL_TYPES = {'INTENT', 'ORDER', 'FILL', 'CLOSE_PNL'}
 _SCHEMA = json.loads(Path(__file__).with_name('communication.schema.json').read_text(encoding='utf-8'))
 _TYPES = {
-    _SCHEMA['$defs'][entry['$ref'].rsplit('/', 1)[-1]]['properties']['tipo']['const']
+    _SCHEMA['$defs'][entry['$ref'].rsplit('/', 1)[-1]]['properties']['type']['const']
     for entry in _SCHEMA['oneOf']
 }
-_OUTBOUND = {'ESTADO', 'RELATORIO', 'PENDENCIA', 'CALCULO_RESULTADO'}
-_FACTS = {'ORDEM', 'FILL', 'ENCERRAMENTO_PL'}
+_OUTBOUND = {'STATE', 'REPORT', 'PENDING', 'CALCULATION_RESULT'}
+_FACTS = {'ORDER', 'FILL', 'CLOSE_PNL'}
 _FENCE = re.compile(r'```json[^\S\r\n]*\r?\n(.+?)\r?\n```', re.DOTALL)
 _JSON_TYPES = {'object': dict, 'array': list, 'integer': int, 'string': str,
                'boolean': bool, 'null': type(None)}
+IDEMPOTENCY_WINDOW = timedelta(minutes=5)
+
+
+def _content_hash(message):
+    # Include the message id. Two intents with the same sizing fields are distinct
+    # decisions; only an exact duplicate packet inside the window is collapsed.
+    canonical = json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return sha256(canonical.encode('utf-8')).hexdigest()
 
 
 class CommunicationError(ValueError):
@@ -43,31 +53,31 @@ def _error(code, path, detail):
 def _time(value, path):
     if (type(value) is not str or not re.fullmatch(_SCHEMA['$defs']['time']['pattern'], value)
             or value.endswith('-00:00')):
-        _error('HORARIO_INVALIDO', path, 'Informe data e hora com fuso conhecido.')
+        _error('INVALID_TIMESTAMP', path, 'Provide a date and time with a known timezone.')
     if value[-1] != 'Z' and (int(value[-5:-3]) >= 24 or int(value[-2:]) >= 60):
-        _error('HORARIO_INVALIDO', path, 'Deslocamento de fuso inválido.')
+        _error('INVALID_TIMESTAMP', path, 'Invalid timezone offset.')
     try:
         return datetime.fromisoformat(value.replace('Z', '+00:00'))
     except ValueError:
-        _error('HORARIO_INVALIDO', path, 'Data, hora ou fuso inválido.')
+        _error('INVALID_TIMESTAMP', path, 'Invalid date, time, or timezone.')
 
 
 def _pairs(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            _error('JSON_INVALIDO', '$', f'Chave JSON repetida: {key!r}.')
+            _error('INVALID_JSON', '$', f'Duplicate JSON key: {key!r}.')
         result[key] = value
     return result
 
 
 def _constant(value):
-    _error('JSON_INVALIDO', '$', f'Constante JSON inválida: {value}.')
+    _error('INVALID_JSON', '$', f'Invalid JSON constant: {value}.')
 
 
 def _decode(raw):
     if type(raw) is not str:
-        _error('JSON_INVALIDO', '$', 'Informe texto JSON.')
+        _error('INVALID_JSON', '$', 'Provide JSON text.')
     text = raw.strip()
     block = _FENCE.fullmatch(text)
     if block:
@@ -75,11 +85,16 @@ def _decode(raw):
     try:
         message = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
         json.dumps(message, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        if isinstance(message, dict):
+            try:
+                return normalize_message(message)
+            except ValueError as error:
+                _error('INVALID_JSON', '$', str(error))
         return message
     except CommunicationError:
         raise
     except (ValueError, OverflowError, RecursionError) as error:
-        _error('JSON_INVALIDO', '$', str(error))
+        _error('INVALID_JSON', '$', str(error))
 
 
 def _check(value, spec, path='$'):
@@ -98,121 +113,121 @@ def _check(value, spec, path='$'):
                 return
             except CommunicationError:
                 continue
-        _error('VALOR_INVALIDO', path, 'Nenhuma variante do esquema corresponde.')
+        _error('INVALID_VALUE', path, 'No schema variant matches.')
     if 'type' in spec and type(value) is not _JSON_TYPES[spec['type']]:
-        _error('TIPO_INVALIDO', path, f'Tipo esperado: {spec["type"]}.')
+        _error('INVALID_TYPE', path, f'Expected type: {spec["type"]}.')
     if 'const' in spec and (type(value) is not type(spec['const']) or value != spec['const']):
-        _error('VALOR_INVALIDO', path, 'Valor incompatível com a versão ou a categoria.')
+        _error('INVALID_VALUE', path, 'Value incompatible with the version or category.')
     if 'enum' in spec and value not in spec['enum']:
-        _error('VALOR_INVALIDO', path, f'Valores permitidos: {spec["enum"]}.')
+        _error('INVALID_VALUE', path, f'Allowed values: {spec["enum"]}.')
     if 'properties' in spec:
         for key in value:
             if key not in spec['properties']:
-                _error('CAMPO_DESCONHECIDO', f'{path}.{key}', 'Campo fora do contrato candidato.')
+                _error('UNKNOWN_FIELD', f'{path}.{key}', 'Field outside the candidate contract.')
         for key in spec['required']:
             if key not in value:
-                _error('CAMPO_OBRIGATORIO', f'{path}.{key}', 'Campo obrigatório ausente.')
+                _error('REQUIRED_FIELD', f'{path}.{key}', 'Required field missing.')
         for key, child in value.items():
             _check(child, spec['properties'][key], f'{path}.{key}')
     if 'items' in spec:
         if len(value) < spec['minItems']:
-            _error('VALOR_INVALIDO', path, 'Quantidade insuficiente de itens.')
+            _error('INVALID_VALUE', path, 'Not enough items.')
         for index, child in enumerate(value):
             _check(child, spec['items'], f'{path}[{index}]')
     if ('minimum' in spec and value < spec['minimum']
             or 'maximum' in spec and value > spec['maximum']):
-        _error('VALOR_INVALIDO', path, 'Inteiro fora do domínio.')
+        _error('INVALID_VALUE', path, 'Integer outside the allowed domain.')
     if 'format' in spec:
         _time(value, path)
     if 'pattern' in spec:
         pattern = spec['pattern']
         matches = re.fullmatch(pattern, value) if pattern.startswith('^') else re.search(pattern, value)
         if not matches:
-            _error('VALOR_INVALIDO', path, 'Formato incompatível com o esquema.')
+            _error('INVALID_VALUE', path, 'Format incompatible with the schema.')
     if ('minLength' in spec and len(value) < spec['minLength']
             or 'maxLength' in spec and len(value) > spec['maxLength']):
-        _error('VALOR_INVALIDO', path, 'Comprimento fora do domínio.')
+        _error('INVALID_VALUE', path, 'Length outside the allowed domain.')
 
 
 def _required(data, keys):
     for key in keys:
         if key not in data:
-            _error('CAMPO_OBRIGATORIO', f'$.dados.{key}', 'Campo exigido nesta operação.')
+            _error('REQUIRED_FIELD', f'$.data.{key}', 'Field required for this operation.')
 
 
 def _compare_limits(lower, upper):
     if Decimal(lower) > Decimal(upper):
-        _error('INTERVALO_INVALIDO', '$.dados', 'Limite inferior maior que o superior.')
+        _error('INVALID_RANGE', '$.data', 'Lower bound is greater than the upper bound.')
 
 
 def _validate_values(message):
-    kind, data = message['tipo'], message['dados']
-    if kind == 'ESTADO' and 'operacional' in data and message['schema'] != OPERATIONS_VERSION:
-        _error('VERSAO_OPERACIONAL_EXIGIDA', '$.schema', 'O contexto operacional exige a versão 1.2.')
-    for region in data.get('regioes', ()):
+    kind, data = message['type'], message['data']
+    if kind == 'STATE' and 'operational' in data and message['schema'] != OPERATIONS_VERSION:
+        _error('OPERATIONAL_VERSION_REQUIRED', '$.schema', 'Operational context requires version 1.2.')
+    for region in data.get('regions', ()):
         if region is not None:
-            _compare_limits(region['minimo'], region['maximo'])
+            _compare_limits(region['minimum'], region['maximum'])
     scenarios = set()
-    for scenario in data.get('cenarios', ()):
+    for scenario in data.get('scenarios', ()):
         if scenario['id'] in scenarios:
-            _error('ID_DUPLICADO', '$.dados.cenarios', 'ID de cenário repetido no plano.')
+            _error('DUPLICATE_ID', '$.data.scenarios', 'Duplicate scenario id in the plan.')
         scenarios.add(scenario['id'])
-        region = scenario['entrada']
+        region = scenario['entry']
         if region is not None:
-            _compare_limits(region['minimo'], region['maximo'])
+            _compare_limits(region['minimum'], region['maximum'])
         conditions = set()
-        for condition in scenario['condicoes']:
+        for condition in scenario['conditions']:
             if condition['id'] in conditions:
-                _error('ID_DUPLICADO', '$.dados.cenarios.condicoes', 'ID de condição repetido.')
+                _error('DUPLICATE_ID', '$.data.scenarios.conditions', 'Duplicate condition id.')
             conditions.add(condition['id'])
-            if condition.get('operador') == 'intervalo':
-                _compare_limits(condition['minimo'], condition['maximo'])
-    for strategy in [data.get('estrategia', {}), *(
-        item.get('estrategia', {}) for item in data.get('cenarios', ())
+            if condition.get('operator') == 'range':
+                _compare_limits(condition['minimum'], condition['maximum'])
+    for strategy in [data.get('strategy', {}), *(
+        item.get('strategy', {}) for item in data.get('scenarios', ())
     )]:
-        if 'corte_informacional' in strategy:
-            _timestamp_order(_time(strategy['corte_informacional'], '$.dados.estrategia.corte_informacional'),
-                             _time(message['criado_em'], '$.criado_em'),
-                             '$.dados.estrategia.corte_informacional')
-        if any(strategy.get(key) is not None for key in ('preco_saida', 'stop_financeiro')):
-            if 'unidade_preco' not in strategy:
-                _error('CAMPO_OBRIGATORIO', '$.dados.estrategia.unidade_preco', 'Informe BRL/acao.')
-    if kind == 'INTENCAO':
-        if data['tipo_ordem'] == 'limitada' and data.get('preco_limite') is None:
-            _error('DADOS_INSUFICIENTES', '$.dados.preco_limite', 'Informe o preço limite da proposta.')
-        if data['tipo_ordem'] == 'mercado' and data.get('preco_limite') is not None:
-            _error('VALOR_INVALIDO', '$.dados.preco_limite', 'Intenção a mercado não usa preço limite.')
-        if (('plano_id' in message) != ('revisao_base' in message)
-                or ('plano_id' not in message and 'cenario_id' in data)):
-            _error('DADOS_INSUFICIENTES', '$.plano_id', 'Referência exige plano e revisão base.')
-    if kind == 'ORDEM' and data['acao'] == 'registrar':
-        _required(data, ('ativo', 'lado', 'quantidade', 'preco_limite', 'unidade'))
-    if kind == 'ORDEM' and message['schema'] == OPERATIONS_VERSION:
-        metadata = {'posicao_id', 'operacao_id', 'efeito_posicao', 'ativo', 'lado', 'intencao_id'}
-        if data['acao'] == 'registrar':
-            _required(data, ('posicao_id', 'operacao_id', 'efeito_posicao'))
+        if 'information_cutoff' in strategy:
+            _timestamp_order(_time(strategy['information_cutoff'], '$.data.strategy.information_cutoff'),
+                             _time(message['created_at'], '$.created_at'),
+                             '$.data.strategy.information_cutoff')
+        if any(strategy.get(key) is not None for key in ('exit_price', 'financial_stop')):
+            if 'price_unit' not in strategy:
+                _error('REQUIRED_FIELD', '$.data.strategy.price_unit', 'Provide BRL/share.')
+    if kind == 'INTENT':
+        if data['order_type'] == 'limit' and data.get('limit_price') is None:
+            _error('INSUFFICIENT_DATA', '$.data.limit_price', 'Provide the proposal limit price.')
+        if data['order_type'] == 'market' and data.get('limit_price') is not None:
+            _error('INVALID_VALUE', '$.data.limit_price', 'A market intent does not use a limit price.')
+        if (('plan_id' in message) != ('base_revision' in message)
+                or ('plan_id' not in message and 'scenario_id' in data)):
+            _error('INSUFFICIENT_DATA', '$.plan_id', 'A reference requires a plan and base revision.')
+    if kind == 'ORDER' and data['action'] == 'register':
+        _required(data, ('asset', 'side', 'quantity', 'limit_price', 'unit'))
+    if kind == 'ORDER' and message['schema'] == OPERATIONS_VERSION:
+        metadata = {'position_id', 'operation_id', 'position_effect', 'asset', 'side', 'intent_id'}
+        if data['action'] == 'register':
+            _required(data, ('position_id', 'operation_id', 'position_effect'))
         elif metadata.intersection(data):
-            _error('CAMPO_NAO_PERMITIDO', '$.dados', 'A atualização preserva a identidade da ordem.')
+            _error('FIELD_NOT_ALLOWED', '$.data', 'An update preserves the order identity.')
         else:
-            changing = {'quantidade', 'preco_limite'}.intersection(data)
-            if (data['acao'] == 'alterar') != bool(changing):
-                _error('VALOR_INVALIDO', '$.dados', 'Quantidade ou preço só se aplica à alteração.')
-    if kind in {'FILL', 'ENCERRAMENTO_PL'} and 'custos' in data:
-        _required(data, ('moeda',))
-        if data['custos'] is not None and Decimal(data['custos']) < 0:
-            _error('VALOR_INVALIDO', '$.dados.custos', 'Custo informado deve ser não negativo.')
+            changing = {'quantity', 'limit_price'}.intersection(data)
+            if (data['action'] == 'amend') != bool(changing):
+                _error('INVALID_VALUE', '$.data', 'Quantity or price applies only to an amendment.')
+    if kind in {'FILL', 'CLOSE_PNL'} and 'costs' in data:
+        _required(data, ('currency',))
+        if data['costs'] is not None and Decimal(data['costs']) < 0:
+            _error('INVALID_VALUE', '$.data.costs', 'Reported cost must be non-negative.')
 
 
 def validate(raw: str) -> dict:
     """Validate a standalone message. Session and authority checks follow in preview."""
     message = _decode(raw)
     if type(message) is not dict:
-        _error('INVALID_SCHEMA', '$', 'O pacote deve ser um objeto JSON único.')
+        _error('INVALID_SCHEMA', '$', 'The packet must be a single JSON object.')
     if message.get('schema') not in _VERSIONS:
-        _error('INVALID_SCHEMA', '$.schema', 'Versão incompatível.')
-    kind = message.get('tipo')
+        _error('INVALID_SCHEMA', '$.schema', 'Incompatible version.')
+    kind = message.get('type')
     if type(kind) is not str or kind not in _TYPES:
-        _error('INVALID_SCHEMA', '$.tipo', 'Categoria desconhecida.')
+        _error('INVALID_SCHEMA', '$.type', 'Unknown category.')
     definition = f'v12{kind}' if message['schema'] == OPERATIONS_VERSION and kind in _OPERATIONAL_TYPES else kind
     _check(message, _SCHEMA['$defs'][definition])
     _validate_values(message)
@@ -257,6 +272,7 @@ class _State:
     priorities: dict = field(default_factory=dict)
     orders: set = field(default_factory=set)
     fills: dict = field(default_factory=dict)
+    receipts: dict = field(default_factory=dict)
     version: int = 0
 
     @property
@@ -266,67 +282,67 @@ class _State:
 
 def _timestamp_order(earlier, later, path):
     if earlier > later:
-        _error('ORDEM_TEMPORAL_INVALIDA', path, 'Data posterior ao marco permitido.')
+        _error('INVALID_TEMPORAL_ORDER', path, 'Timestamp is later than the allowed mark.')
 
 
 def _reference(value, collection, path):
     if value not in collection:
-        _error('UNKNOWN_REFERENCE', path, f'Referência desconhecida: {value}.')
+        _error('UNKNOWN_REFERENCE', path, f'Unknown reference: {value}.')
     return collection[value] if isinstance(collection, dict) else value
 
 
 def _check_temporality(message, now):
-    data = message['dados']
-    created = _time(message['criado_em'], '$.criado_em')
+    data = message['data']
+    created = _time(message['created_at'], '$.created_at')
     if created > now:
-        _error('DADO_FUTURO', '$.criado_em', 'Mensagem posterior ao horário de validação.')
-    if 'observado_em' in data:
-        _timestamp_order(_time(data['observado_em'], '$.dados.observado_em'), created,
-                         '$.dados.observado_em')
-    if 'horario' in data:
-        _timestamp_order(_time(data['horario'], '$.dados.horario'), created, '$.dados.horario')
-    if 'validade' in data:
-        validity = _time(data['validade'], '$.dados.validade')
-        _timestamp_order(created, validity, '$.dados.validade')
+        _error('FUTURE_DATA', '$.created_at', 'Message is later than the validation time.')
+    if 'observed_at' in data:
+        _timestamp_order(_time(data['observed_at'], '$.data.observed_at'), created,
+                         '$.data.observed_at')
+    if 'timestamp' in data:
+        _timestamp_order(_time(data['timestamp'], '$.data.timestamp'), created, '$.data.timestamp')
+    if 'valid_until' in data:
+        validity = _time(data['valid_until'], '$.data.valid_until')
+        _timestamp_order(created, validity, '$.data.valid_until')
         if validity <= now:
-            _error('DADO_VENCIDO', '$.dados.validade', 'Validade da mensagem expirada.')
+            _error('EXPIRED_DATA', '$.data.valid_until', 'Message validity has expired.')
     return created
 
 
 def _strategy_updates(state, plan_id, data, *, frozen_originals):
     """Stage explicit A/B/C updates and retain the latest revision per namespace."""
     updates = {}
-    scopes = [(None, data.get('estrategia', {}))]
-    scopes.extend((row['id'], row.get('estrategia', {})) for row in data.get('cenarios', ()))
+    scopes = [(None, data.get('strategy', {}))]
+    scopes.extend((row['id'], row.get('strategy', {})) for row in data.get('scenarios', ()))
     for scenario_id, strategy in scopes:
-        for record in strategy.get('registros_abc', ()):
+        for record in strategy.get('abc_records', ()):
             key = (plan_id, scenario_id, record['id'])
             if key in updates:
-                _error('ID_DUPLICADO', '$.dados.estrategia.registros_abc', 'ID A/B/C repetido.')
+                _error('DUPLICATE_ID', '$.data.strategy.abc_records', 'Duplicate A/B/C id.')
             previous = state.abc.get(key)
-            if frozen_originals and previous is not None and previous['tipo'] in {'A', 'B'}:
+            if frozen_originals and previous is not None and previous['type'] in {'A', 'B'}:
                 if record != previous:
-                    _error('ORIGINAL_ABC_CONGELADO', '$.dados.estrategia.registros_abc',
-                           'Preserve o original A/B e registre atualizações como C.')
+                    _error('FROZEN_ABC_ORIGINAL', '$.data.strategy.abc_records',
+                           'Keep the A/B original and record updates as C.')
                 updates[key] = previous
                 continue
             if previous is None:
-                valid = record['revisao'] == 1 and 'revisao_anterior' not in record
+                valid = record['revision'] == 1 and 'previous_revision' not in record
             else:
-                valid = (record['tipo'] == previous['tipo']
-                         and record.get('revisao_anterior') == previous['revisao']
-                         and record['revisao'] == previous['revisao'] + 1)
+                valid = (record['type'] == previous['type']
+                         and record.get('previous_revision') == previous['revision']
+                         and record['revision'] == previous['revision'] + 1)
             if not valid:
-                _error('REVISAO_ABC_INCOMPATIVEL', '$.dados.estrategia.registros_abc',
-                       'Use revisão inicial 1 ou vincule a revisão imediatamente anterior.')
+                _error('INCOMPATIBLE_ABC_REVISION', '$.data.strategy.abc_records',
+                       'Use initial revision 1 or link the immediately previous revision.')
             updates[key] = record
     state.abc.update(updates)
 
 
 def _merge_strategy(state, plan_id, scenario_id, previous, update):
     strategy = previous | update
-    if 'registros_abc' in update:
-        strategy['registros_abc'] = [
+    if 'abc_records' in update:
+        strategy['abc_records'] = [
             record for (owner, scope, _), record in state.abc.items()
             if owner == plan_id and scope == scenario_id
         ]
@@ -338,13 +354,13 @@ class Session:
 
     def __init__(self, session_id: str, *, evidence_ids=(), position_ids=(), calculator=None,
                  wire_version=VERSION):
-        _check(session_id, _SCHEMA['$defs']['id'], '$.sessao')
+        _check(session_id, _SCHEMA['$defs']['id'], '$.session')
         self._session_id = session_id
         self._evidence = frozenset(evidence_ids)
         self._positions = frozenset(position_ids)
         self._calculator = calculator
         if wire_version not in _VERSIONS:
-            _error('INVALID_SCHEMA', '$.schema', 'Versão de exportação desconhecida.')
+            _error('INVALID_SCHEMA', '$.schema', 'Unknown export version.')
         self._wire_version = wire_version
         self._state = _State()
 
@@ -352,7 +368,7 @@ class Session:
         self._evidence = self._evidence.union(identifiers)
 
     def preview(self, originals, *, now: str) -> Preview:
-        review, _ = self._evaluate(originals, _time(now, '$.agora'))
+        review, _ = self._evaluate(originals, _time(now, '$.now'))
         return review
 
     def apply(self, preview: Preview, *, authorized: bool, now: str, confirmed_ids=()) -> Application:
@@ -360,30 +376,30 @@ class Session:
             return Application(False, preview.items)
         if authorized is not True:
             return Application(False, tuple(
-                replace(item, status='RECUSADO', code='AUTORIZACAO_EXIGIDA', path='$',
-                        detail='Autorize a aplicação fora do JSON.')
+                replace(item, status='REJECTED', code='AUTHORIZATION_REQUIRED', path='$',
+                        detail='Authorize application outside the JSON.')
                 for item in preview.items
             ))
         if isinstance(confirmed_ids, str):
-            _error('TIPO_INVALIDO', '$.confirmacoes', 'Forneça uma coleção de IDs confirmados.')
+            _error('INVALID_TYPE', '$.confirmations', 'Provide a collection of confirmed ids.')
         confirmed = frozenset(confirmed_ids)
         updated, staged = self._evaluate(
-            (item.original for item in preview.items), _time(now, '$.agora'), confirmed,
+            (item.original for item in preview.items), _time(now, '$.now'), confirmed,
         )
         if not updated.valid:
             return Application(False, updated.items)
-        if any(item.status != 'JA_APLICADO' for item in updated.items):
+        if any(item.status != 'ALREADY_APPLIED' for item in updated.items):
             changed_effect = any((before.status, before.effects) != (after.status, after.effects)
                                  for before, after in zip(preview.items, updated.items))
             if preview.base_version != updated.base_version or changed_effect:
                 return Application(False, tuple(
-                    replace(item, status='RECUSADO', code='PREVIA_DESATUALIZADA', path='$',
-                            detail='Gere uma nova prévia antes de aplicar.')
+                    replace(item, status='REJECTED', code='STALE_PREVIEW', path='$',
+                            detail='Generate a new preview before applying.')
                     for item in updated.items
                 ))
         self._state = staged
         return Application(True, tuple(
-            replace(item, status='APLICADO') if item.status != 'JA_APLICADO' else item
+            replace(item, status='APPLIED') if item.status != 'ALREADY_APPLIED' else item
             for item in updated.items
         ))
 
@@ -396,155 +412,160 @@ class Session:
                 message = validate(original)
                 effects = self._stage(staged, original, message, now, confirmed)
                 if effects is None:
-                    status = 'JA_APLICADO'
-                elif message['tipo'] in _FACTS:
-                    status = 'EXIGE_CONFIRMACAO'
+                    status = 'ALREADY_APPLIED'
+                elif message['type'] in _FACTS:
+                    status = 'CONFIRMATION_REQUIRED'
                 else:
-                    status = 'PRONTO'
+                    status = 'READY'
                 item = ReviewItem(original, status, deepcopy(message), effects=effects or ())
             except CommunicationError as error:
-                item = ReviewItem(original, 'RECUSADO', message, error.code, error.path, error.detail)
+                item = ReviewItem(original, 'REJECTED', message, error.code, error.path, error.detail)
             items.append(item)
         return Preview(tuple(items), self._state.version), staged
 
     def _stage(self, state, original, message, now, confirmed):
-        identifier, kind, data = message['id'], message['tipo'], message['dados']
-        if message['sessao'] != self._session_id:
-            _error('SESSAO_DIVERGENTE', '$.sessao', 'A mensagem pertence a outra sessão.')
+        identifier, kind, data = message['id'], message['type'], message['data']
+        if message['session'] != self._session_id:
+            _error('SESSION_MISMATCH', '$.session', 'The message belongs to another session.')
         if kind in _OUTBOUND:
-            _error('DIRECAO_NAO_PERMITIDA', '$.tipo', 'Categoria exclusiva de exportação.')
+            _error('DIRECTION_NOT_ALLOWED', '$.type', 'Category reserved for export.')
         previous = state.events.get(identifier) or state.queries.get(identifier)
         if previous is not None:
             if message != previous.message:
-                _error('CONFLITO_DE_EVENTO', '$.id', 'ID já associado a outro conteúdo.')
+                _error('EVENT_CONFLICT', '$.id', 'Id already associated with different content.')
+            return None
+        digest = _content_hash(message)
+        receipt = state.receipts.get(digest)
+        if receipt is not None and now - receipt <= IDEMPOTENCY_WINDOW:
             return None
         created = _check_temporality(message, now)
         if kind in _FACTS and confirmed is not None and identifier not in confirmed:
-            _error('CONFIRMACAO_HUMANA_EXIGIDA', '$.id', 'Confirme o fato fora do JSON.')
+            _error('HUMAN_CONFIRMATION_REQUIRED', '$.id', 'Confirm the fact outside the JSON.')
         correction = None
-        if 'corrige' in message:
-            correction = _reference(message['corrige'], state.events, '$.corrige').message
-            if correction['tipo'] != kind:
-                _error('CORRECAO_INCOERENTE', '$.corrige', 'A correção deve manter a categoria.')
-            _timestamp_order(_time(correction['criado_em'], '$.corrige'), created, '$.criado_em')
-        for evidence in data.get('evidencias', ()):
-            _reference(evidence, self._evidence, '$.dados.evidencias')
-        if kind in {'PLANO', 'REVISAO'}:
-            for scenario in data.get('cenarios', ()):
-                for condition in scenario['condicoes']:
-                    for evidence in condition.get('evidencias', ()):
-                        _reference(evidence, self._evidence, '$.dados.cenarios.condicoes.evidencias')
-        if kind in {'PLANO', 'REVISAO', 'INVALIDACAO', 'AVALIACAO', 'INTENCAO', 'CALCULO_SOLICITACAO'}:
+        if 'corrects' in message:
+            correction = _reference(message['corrects'], state.events, '$.corrects').message
+            if correction['type'] != kind:
+                _error('INCOHERENT_CORRECTION', '$.corrects', 'A correction must keep the category.')
+            _timestamp_order(_time(correction['created_at'], '$.corrects'), created, '$.created_at')
+        for evidence in data.get('evidence', ()):
+            _reference(evidence, self._evidence, '$.data.evidence')
+        if kind in {'PLAN', 'REVISION'}:
+            for scenario in data.get('scenarios', ()):
+                for condition in scenario['conditions']:
+                    for evidence in condition.get('evidence', ()):
+                        _reference(evidence, self._evidence, '$.data.scenarios.conditions.evidence')
+        if kind in {'PLAN', 'REVISION', 'INVALIDATION', 'EVALUATION', 'INTENT', 'CALCULATION_REQUEST'}:
             effects = self._plan_event(state, message, now)
-        elif kind == 'OBSERVACAO':
+        elif kind == 'OBSERVATION':
             effects = self._observation_event(state, message, correction, created, now)
         elif kind in _FACTS:
             effects = self._fact_event(state, message, correction)
-        elif kind == 'PRIORIZACAO':
-            prior = state.priorities.get(data['ativo'])
-            if prior and created < _time(prior['criado_em'], '$.dados.prioridades'):
-                _error('DADO_DESATUALIZADO', '$.criado_em', 'Já existe prioridade mais recente no Radar.')
-            state.priorities[data['ativo']] = data | {
-                'mensagem_id': identifier, 'origem': message['origem'], 'criado_em': message['criado_em'],
+        elif kind == 'PRIORITIZATION':
+            prior = state.priorities.get(data['asset'])
+            if prior and created < _time(prior['created_at'], '$.data.priorities'):
+                _error('STALE_DATA', '$.created_at', 'A more recent priority already exists on the Radar.')
+            state.priorities[data['asset']] = data | {
+                'message_id': identifier, 'origin': message['origin'], 'created_at': message['created_at'],
             }
-            effects = ('PRIORIDADE_DECLARADA',)
-        elif kind == 'CONSULTA':
-            filters = data.get('filtros', {})
-            for key, collection in (('plano_id', state.plans), ('ordem_id', state.orders),
-                                    ('posicao_id', self._positions)):
+            effects = ('PRIORITY_DECLARED',)
+        elif kind == 'QUERY':
+            filters = data.get('filters', {})
+            for key, collection in (('plan_id', state.plans), ('order_id', state.orders),
+                                    ('position_id', self._positions)):
                 if key in filters:
-                    _reference(filters[key], collection, f'$.dados.filtros.{key}')
-            effects = ('CONSULTA_SOMENTE_LEITURA',)
-            state.queries[identifier] = ReviewItem(original, 'APLICADO', message, effects=effects)
+                    _reference(filters[key], collection, f'$.data.filters.{key}')
+            effects = ('READ_ONLY_QUERY',)
+            state.queries[identifier] = ReviewItem(original, 'APPLIED', message, effects=effects)
             return effects
         else:
-            effects = ('MEMORIA_DESCRITIVA',)
+            effects = ('DESCRIPTIVE_MEMORY',)
 
-        state.events[identifier] = ReviewItem(original, 'APLICADO', message, effects=effects)
+        state.events[identifier] = ReviewItem(original, 'APPLIED', message, effects=effects)
+        state.receipts[_content_hash(message)] = now
         state.version += 1
         return effects
 
     def _plan_event(self, state, message, now):
-        kind, data = message['tipo'], message['dados']
-        plan_id = message.get('plano_id')
+        kind, data = message['type'], message['data']
+        plan_id = message.get('plan_id')
         frozen = self._wire_version != VERSION or message['schema'] != VERSION
-        if kind == 'PLANO':
+        if kind == 'PLAN':
             if plan_id in state.plans:
-                _error('CONFLITO_DE_EVENTO', '$.plano_id', 'Plano existente exige mensagem de revisão.')
+                _error('EVENT_CONFLICT', '$.plan_id', 'An existing plan requires a revision message.')
             _strategy_updates(state, plan_id, data, frozen_originals=frozen)
-            state.plans[plan_id] = (message, data, 1, 'vigente')
-            return ('PLANO_PROPOSTO',)
+            state.plans[plan_id] = (message, data, 1, 'active')
+            return ('PLAN_PROPOSED',)
         if plan_id is None:
-            return ('INTENCAO_SIMULADA',)
-        previous, current, revision, status = _reference(plan_id, state.plans, '$.plano_id')
-        if message['revisao_base'] != revision:
-            _error('STALE_REVISION', '$.revisao_base', f'Revisão atual: {revision}. Exporte o estado atual.')
+            return ('INTENT_SIMULATED',)
+        previous, current, revision, status = _reference(plan_id, state.plans, '$.plan_id')
+        if message['base_revision'] != revision:
+            _error('STALE_REVISION', '$.base_revision', f'Current revision: {revision}. Export the current state.')
         if 'snapshot_id' in data and data['snapshot_id'] != state.snapshot_id:
-            _error('SNAPSHOT_DESATUALIZADO', '$.dados.snapshot_id', 'Exporte o estado atual.')
-        _timestamp_order(_time(previous['criado_em'], '$.plano_id'),
-                         _time(message['criado_em'], '$.criado_em'), '$.criado_em')
-        if kind == 'REVISAO':
+            _error('STALE_SNAPSHOT', '$.data.snapshot_id', 'Export the current state.')
+        _timestamp_order(_time(previous['created_at'], '$.plan_id'),
+                         _time(message['created_at'], '$.created_at'), '$.created_at')
+        if kind == 'REVISION':
             frozen = frozen or any(
-                event.message.get('plano_id') == plan_id and event.message['schema'] != VERSION
+                event.message.get('plan_id') == plan_id and event.message['schema'] != VERSION
                 for event in state.events.values()
             )
             _strategy_updates(state, plan_id, data, frozen_originals=frozen)
             changed = current | {key: value for key, value in data.items()
-                                 if key not in {'motivo', 'snapshot_id'}}
-            if 'estrategia' in data:
-                changed['estrategia'] = _merge_strategy(
-                    state, plan_id, None, current.get('estrategia', {}), data['estrategia'],
+                                 if key not in {'reason', 'snapshot_id'}}
+            if 'strategy' in data:
+                changed['strategy'] = _merge_strategy(
+                    state, plan_id, None, current.get('strategy', {}), data['strategy'],
                 )
-            if 'cenarios' in data:
-                prior = {row['id']: row for row in current['cenarios']}
-                changed['cenarios'] = [
-                    row | {'estrategia': _merge_strategy(
-                        state, plan_id, row['id'], prior.get(row['id'], {}).get('estrategia', {}),
-                        row.get('estrategia', {}),
+            if 'scenarios' in data:
+                prior = {row['id']: row for row in current['scenarios']}
+                changed['scenarios'] = [
+                    row | {'strategy': _merge_strategy(
+                        state, plan_id, row['id'], prior.get(row['id'], {}).get('strategy', {}),
+                        row.get('strategy', {}),
                     )}
-                    if 'estrategia' in row or 'estrategia' in prior.get(row['id'], {}) else row
-                    for row in data['cenarios']
+                    if 'strategy' in row or 'strategy' in prior.get(row['id'], {}) else row
+                    for row in data['scenarios']
                 ]
-            state.plans[plan_id] = (message, changed, revision + 1, 'vigente')
-            return ('PLANO_REVISADO',)
-        if kind == 'INVALIDACAO':
-            state.plans[plan_id] = (message, current | {'validade': data['validade']},
-                                    revision + 1, 'invalidado')
-            return ('PLANO_INVALIDADO',)
-        if status == 'invalidado' or _time(current['validade'], '$.dados.validade') <= now:
-            _error('PLANO_INATIVO', '$.plano_id', 'Plano invalidado ou vencido.')
-        if kind == 'INTENCAO' and data['ativo'] != current['ativo']:
-            _error('REFERENCIA_INCOERENTE', '$.dados.ativo', 'Ativo diferente do plano.')
-        if 'cenario_id' in data:
-            scenarios = {scenario['id']: scenario for scenario in current['cenarios']}
-            scenario = _reference(data['cenario_id'], scenarios, '$.dados.cenario_id')
-            if kind == 'CALCULO_SOLICITACAO':
+            state.plans[plan_id] = (message, changed, revision + 1, 'active')
+            return ('PLAN_REVISED',)
+        if kind == 'INVALIDATION':
+            state.plans[plan_id] = (message, current | {'valid_until': data['valid_until']},
+                                    revision + 1, 'invalidated')
+            return ('PLAN_INVALIDATED',)
+        if status == 'invalidated' or _time(current['valid_until'], '$.data.valid_until') <= now:
+            _error('INACTIVE_PLAN', '$.plan_id', 'Plan invalidated or expired.')
+        if kind == 'INTENT' and data['asset'] != current['asset']:
+            _error('INCOHERENT_REFERENCE', '$.data.asset', 'Asset differs from the plan.')
+        if 'scenario_id' in data:
+            scenarios = {scenario['id']: scenario for scenario in current['scenarios']}
+            scenario = _reference(data['scenario_id'], scenarios, '$.data.scenario_id')
+            if kind == 'CALCULATION_REQUEST':
                 state.calculations[message['id']] = calculate(self._calculator, scenario, data)
-                return ('CALCULO_SIMULADO',)
-            if kind == 'INTENCAO':
-                if (scenario['lado'] == 'neutro' or scenario['entrada'] is None
-                        or scenario.get('dados_ausentes') or scenario['estado'] in
-                        {'em_investigacao', 'sem_oportunidade', 'inconclusivo', 'invalidado', 'expirado', 'esgotado'}):
-                    _error('CENARIO_INCOMPLETO', '$.dados.cenario_id', 'Cenário sem premissas para intenção.')
-                if data['lado'] != scenario['lado']:
-                    _error('REFERENCIA_INCOERENTE', '$.dados.lado', 'Lado diferente do cenário.')
-            if kind == 'AVALIACAO':
-                conditions = {condition['id']: condition for condition in scenario['condicoes']}
-                condition = _reference(data['condicao_id'], conditions, '$.dados.condicao_id')
-                if 'validade' in condition and _time(condition['validade'], '$.dados.validade') <= now:
-                    _error('DADO_VENCIDO', '$.dados.condicao_id', 'Condição vencida.')
-                for event_id in data.get('observacao_ids', ()):
-                    event = _reference(event_id, state.events, '$.dados.observacao_ids').message
-                    observed = _time(data['observado_em'], '$.dados.observado_em')
-                    if event['tipo'] != 'OBSERVACAO' or not any(
-                        row['ativo'] == current['ativo'] and 'valor' in row
-                        and _time(row['observado_em'], '$.dados.observacao_ids') <= observed
-                        and now < _time(row['validade'], '$.dados.observacao_ids')
-                        for row in event['dados']['itens']
+                return ('CALCULATION_SIMULATED',)
+            if kind == 'INTENT':
+                if (scenario['side'] == 'neutral' or scenario['entry'] is None
+                        or scenario.get('missing_data') or scenario['state'] in
+                        {'investigating', 'no_opportunity', 'inconclusive', 'invalidated', 'expired', 'exhausted'}):
+                    _error('INCOMPLETE_SCENARIO', '$.data.scenario_id', 'Scenario lacks premises for an intent.')
+                if data['side'] != scenario['side']:
+                    _error('INCOHERENT_REFERENCE', '$.data.side', 'Side differs from the scenario.')
+            if kind == 'EVALUATION':
+                conditions = {condition['id']: condition for condition in scenario['conditions']}
+                condition = _reference(data['condition_id'], conditions, '$.data.condition_id')
+                if 'valid_until' in condition and _time(condition['valid_until'], '$.data.valid_until') <= now:
+                    _error('EXPIRED_DATA', '$.data.condition_id', 'Condition expired.')
+                for event_id in data.get('observation_ids', ()):
+                    event = _reference(event_id, state.events, '$.data.observation_ids').message
+                    observed = _time(data['observed_at'], '$.data.observed_at')
+                    if event['type'] != 'OBSERVATION' or not any(
+                        row['asset'] == current['asset'] and 'value' in row
+                        and _time(row['observed_at'], '$.data.observation_ids') <= observed
+                        and now < _time(row['valid_until'], '$.data.observation_ids')
+                        for row in event['data']['items']
                     ):
-                        _error('REFERENCIA_INCOERENTE', '$.dados.observacao_ids',
-                               'A avaliação exige observação vigente do mesmo ativo.')
-        return ('AVALIACAO_REGISTRADA',) if kind == 'AVALIACAO' else ('INTENCAO_SIMULADA',)
+                        _error('INCOHERENT_REFERENCE', '$.data.observation_ids',
+                               'Evaluation requires a current observation of the same asset.')
+        return ('EVALUATION_RECORDED',) if kind == 'EVALUATION' else ('INTENT_SIMULATED',)
 
     def _observation_event(self, state, message, correction, created, now):
         effects = []
@@ -552,167 +573,167 @@ class Session:
         staged_rows = {}
         original_keys = set()
         if correction:
-            original_keys = {(row['ativo'], row['campo']) for row in correction['dados']['itens']}
-        for row in message['dados']['itens']:
-            key = (row['ativo'], row['campo'])
+            original_keys = {(row['asset'], row['field']) for row in correction['data']['items']}
+        for row in message['data']['items']:
+            key = (row['asset'], row['field'])
             if key in keys:
-                _error('ID_DUPLICADO', '$.dados.itens', 'Campo do mesmo ativo repetido no lote.')
+                _error('DUPLICATE_ID', '$.data.items', 'The same asset field is repeated in the batch.')
             keys.add(key)
             if correction and key not in original_keys:
-                _error('CORRECAO_INCOERENTE', '$.corrige', 'Ativo ou campo ausente no original.')
-            if row.get('evidencia_id') is not None:
-                _reference(row['evidencia_id'], self._evidence, '$.dados.itens.evidencia_id')
-            observed = _time(row['observado_em'], '$.dados.itens.observado_em')
-            validity = _time(row['validade'], '$.dados.itens.validade')
-            _timestamp_order(observed, created, '$.dados.itens.observado_em')
-            _timestamp_order(observed, validity, '$.dados.itens.validade')
+                _error('INCOHERENT_CORRECTION', '$.corrects', 'Asset or field missing from the original.')
+            if row.get('evidence_id') is not None:
+                _reference(row['evidence_id'], self._evidence, '$.data.items.evidence_id')
+            observed = _time(row['observed_at'], '$.data.items.observed_at')
+            validity = _time(row['valid_until'], '$.data.items.valid_until')
+            _timestamp_order(observed, created, '$.data.items.observed_at')
+            _timestamp_order(observed, validity, '$.data.items.valid_until')
             prior = state.observations.get(key)
-            if prior and row['unidade'] != prior['unidade']:
-                _error('UNIDADE_INCOERENTE', '$.dados.itens.unidade', 'Unidade diferente do campo registrado.')
-            if row['campo'] in {'preco', 'vwap'} and row['unidade'] != 'BRL/acao':
-                _error('UNIDADE_INCOERENTE', '$.dados.itens.unidade', 'Preço e VWAP usam BRL por ação.')
-            if 'valor' not in row:
-                effects.append('CAMPO_PRESERVADO')
-            elif prior and observed < _time(prior['observado_em'], '$.dados.itens.observado_em'):
-                effects.append('OBSERVACAO_ATRASADA')
+            if prior and row['unit'] != prior['unit']:
+                _error('INCOHERENT_UNIT', '$.data.items.unit', 'Unit differs from the recorded field.')
+            if row['field'] in {'price', 'vwap'} and row['unit'] != 'BRL/share':
+                _error('INCOHERENT_UNIT', '$.data.items.unit', 'Price and VWAP use BRL per share.')
+            if 'value' not in row:
+                effects.append('FIELD_PRESERVED')
+            elif prior and observed < _time(prior['observed_at'], '$.data.items.observed_at'):
+                effects.append('LATE_OBSERVATION')
             elif validity <= now:
-                effects.append('OBSERVACAO_VENCIDA')
+                effects.append('EXPIRED_OBSERVATION')
             else:
-                if prior and observed == _time(prior['observado_em'], '$.dados.itens.observado_em'):
-                    if message.get('corrige') != prior['mensagem_id']:
-                        _error('CONFLITO_DE_OBSERVACAO', '$.dados.itens.observado_em',
-                               'O mesmo instante exige correção vinculada à observação atual.')
-                staged_rows[key] = row | {'mensagem_id': message['id']}
-                effects.append('OBSERVACAO_ATUALIZADA')
+                if prior and observed == _time(prior['observed_at'], '$.data.items.observed_at'):
+                    if message.get('corrects') != prior['message_id']:
+                        _error('OBSERVATION_CONFLICT', '$.data.items.observed_at',
+                               'The same instant requires a correction linked to the current observation.')
+                staged_rows[key] = row | {'message_id': message['id']}
+                effects.append('OBSERVATION_UPDATED')
         state.observations.update(staged_rows)
         return tuple(effects)
 
     def _fact_event(self, state, message, correction):
         if message['schema'] == OPERATIONS_VERSION:
-            _error('FATO_OPERACIONAL_EXIGE_MODO', '$.schema', 'Abra o modo de registro operacional.')
-        kind, data = message['tipo'], message['dados']
-        key = 'posicao_id' if kind == 'ENCERRAMENTO_PL' else 'ordem_id'
+            _error('OPERATIONAL_FACT_REQUIRES_MODE', '$.schema', 'Open operational recording mode.')
+        kind, data = message['type'], message['data']
+        key = 'position_id' if kind == 'CLOSE_PNL' else 'order_id'
         entity = message[key]
         if correction and correction[key] != entity:
-            _error('CORRECAO_INCOERENTE', '$.corrige', 'A correção deve manter a referência.')
-        if kind == 'ORDEM':
-            if data['acao'] == 'registrar' and not correction:
+            _error('INCOHERENT_CORRECTION', '$.corrects', 'A correction must keep the reference.')
+        if kind == 'ORDER':
+            if data['action'] == 'register' and not correction:
                 if entity in state.orders:
-                    _error('CONFLITO_DE_EVENTO', '$.ordem_id', 'Identificador de ordem já registrado.')
+                    _error('EVENT_CONFLICT', '$.order_id', 'Order identifier already recorded.')
                 state.orders.add(entity)
             else:
-                _reference(entity, state.orders, '$.ordem_id')
+                _reference(entity, state.orders, '$.order_id')
         elif kind == 'FILL':
-            _reference(entity, state.orders, '$.ordem_id')
+            _reference(entity, state.orders, '$.order_id')
             fill = data['fill_id']
-            if correction and correction['dados']['fill_id'] != fill:
-                _error('CORRECAO_INCOERENTE', '$.dados.fill_id', 'Identificador de execução divergente.')
+            if correction and correction['data']['fill_id'] != fill:
+                _error('INCOHERENT_CORRECTION', '$.data.fill_id', 'Fill identifier mismatch.')
             if fill in state.fills and not correction:
-                _error('CONFLITO_DE_EVENTO', '$.dados.fill_id', 'Identificador de execução já registrado.')
+                _error('EVENT_CONFLICT', '$.data.fill_id', 'Fill identifier already recorded.')
             state.fills[fill] = entity
         else:
-            _reference(entity, self._positions, '$.posicao_id')
-        return ('REGISTRO_SINTETICO_DE_FATO',)
+            _reference(entity, self._positions, '$.position_id')
+        return ('SYNTHETIC_FACT_RECORD',)
 
     def applied_records(self) -> tuple[ReviewItem, ...]:
         """Return original state events and validation outcomes, in application order."""
         return deepcopy(tuple(self._state.events.values()))
 
     def _export(self, kind, identifier, now, data, **references):
-        _time(now, '$.agora')
-        message = {'schema': self._wire_version, 'id': identifier, 'tipo': kind, 'sessao': self._session_id,
-                   'criado_em': now, 'origem': 'strategos', 'dados': data, **references}
+        _time(now, '$.now')
+        message = {'schema': self._wire_version, 'id': identifier, 'type': kind, 'session': self._session_id,
+                   'created_at': now, 'origin': 'strategos', 'data': data, **references}
         return validate(json.dumps(message, ensure_ascii=False))
 
     def _export_with_references(self, kind, identifier, now, data):
         result = self._export(kind, identifier, now, data)
-        for reference in result['dados']['referencias']:
-            _reference(reference, self._state.events, '$.dados.referencias')
+        for reference in result['data']['references']:
+            _reference(reference, self._state.events, '$.data.references')
         return result
 
-    def export_report(self, identifier: str, *, now: str, resumo: str, referencias: list[str],
-                      calculos: list[dict] | None = None) -> dict:
-        data = {'snapshot_id': self._state.snapshot_id, 'resumo': resumo, 'referencias': referencias}
-        if calculos is not None:
-            data['calculos'] = calculos
-        return self._export_with_references('RELATORIO', identifier, now, data)
+    def export_report(self, identifier: str, *, now: str, summary: str, references: list[str],
+                      calculations: list[dict] | None = None) -> dict:
+        data = {'snapshot_id': self._state.snapshot_id, 'summary': summary, 'references': references}
+        if calculations is not None:
+            data['calculations'] = calculations
+        return self._export_with_references('REPORT', identifier, now, data)
 
-    def export_pending(self, identifier: str, *, now: str, pergunta: str, motivo: str,
-                       referencias: list[str]) -> dict:
-        data = {'snapshot_id': self._state.snapshot_id, 'pergunta': pergunta, 'motivo': motivo,
-                'referencias': referencias}
-        return self._export_with_references('PENDENCIA', identifier, now, data)
+    def export_pending(self, identifier: str, *, now: str, question: str, reason: str,
+                       references: list[str]) -> dict:
+        data = {'snapshot_id': self._state.snapshot_id, 'question': question, 'reason': reason,
+                'references': references}
+        return self._export_with_references('PENDING', identifier, now, data)
 
     def export_calculation(self, request_id: str, identifier: str, *, now: str) -> dict:
-        result = _reference(request_id, self._state.calculations, '$.dados.solicitacao_id')
+        result = _reference(request_id, self._state.calculations, '$.data.request_id')
         request = self._state.events[request_id].message
-        return self._export('CALCULO_RESULTADO', identifier, now,
-                            result | {'solicitacao_id': request_id},
-                            plano_id=request['plano_id'], revisao_base=request['revisao_base'])
+        return self._export('CALCULATION_RESULT', identifier, now,
+                            result | {'request_id': request_id},
+                            plan_id=request['plan_id'], base_revision=request['base_revision'])
 
     def _plan_context(self, key, plan, history):
         current, revision = plan[1:3]
         linked_ids = dict.fromkeys(
-            identifier for event in history if event['tipo'] == 'AVALIACAO'
-            for identifier in event['dados'].get('observacao_ids', ())
+            identifier for event in history if event['type'] == 'EVALUATION'
+            for identifier in event['data'].get('observation_ids', ())
         )
         linked = []
         for identifier in linked_ids:
             event = self._state.events[identifier].message
-            rows = [row for row in event['dados']['itens'] if row['ativo'] == current['ativo']]
-            projection = {key: event[key] for key in ('id', 'origem', 'criado_em', 'corrige') if key in event}
-            linked.append(projection | {'itens': rows})
-        return {'plano_id': key, 'revisao': revision, 'vigente': current | {'revisao': revision},
-                'historico': history, 'observacoes_referenciadas': linked}
+            rows = [row for row in event['data']['items'] if row['asset'] == current['asset']]
+            projection = {key: event[key] for key in ('id', 'origin', 'created_at', 'corrects') if key in event}
+            linked.append(projection | {'items': rows})
+        return {'plan_id': key, 'revision': revision, 'current': current | {'revision': revision},
+                'history': history, 'referenced_observations': linked}
 
-    def export_state(self, identifier: str, *, now: str, ativo=None, plano_id=None,
-                     sessao=None, detalhado=False) -> dict:
-        instant = _time(now, '$.agora')
+    def export_state(self, identifier: str, *, now: str, asset=None, plan_id=None,
+                     session=None, detailed=False) -> dict:
+        instant = _time(now, '$.now')
         state = self._state
-        if sessao is not None and sessao != self._session_id:
-            _error('SESSAO_DIVERGENTE', '$.sessao', 'A recuperação está restrita à sessão local.')
-        if plano_id is not None:
-            _reference(plano_id, state.plans, '$.plano_id')
-        detailed = detalhado or any(value is not None for value in (ativo, plano_id, sessao))
+        if session is not None and session != self._session_id:
+            _error('SESSION_MISMATCH', '$.session', 'Recovery is limited to the local session.')
+        if plan_id is not None:
+            _reference(plan_id, state.plans, '$.plan_id')
+        detailed = detailed or any(value is not None for value in (asset, plan_id, session))
         selected = {key: plan for key, plan in state.plans.items()
-                    if (plano_id is None or key == plano_id) and (ativo is None or plan[1]['ativo'] == ativo)}
-        assets = {plan[1]['ativo'] for plan in selected.values()}
-        if ativo is not None and plano_id is None:
-            assets.add(ativo)
+                    if (plan_id is None or key == plan_id) and (asset is None or plan[1]['asset'] == asset)}
+        assets = {plan[1]['asset'] for plan in selected.values()}
+        if asset is not None and plan_id is None:
+            assets.add(asset)
         plans = [
-            {'plano_id': plan_id, 'ativo': data['ativo'], 'revisao': revision,
-             'estado': 'expirado' if status == 'vigente' and
-             _time(data['validade'], '$.dados.validade') <= instant else status,
-             'mensagem_id': message['id'], 'validade': data['validade']}
+            {'plan_id': plan_id, 'asset': data['asset'], 'revision': revision,
+             'state': 'expired' if status == 'active' and
+             _time(data['valid_until'], '$.data.valid_until') <= instant else status,
+             'message_id': message['id'], 'valid_until': data['valid_until']}
             for plan_id, (message, data, revision, status) in selected.items()
         ]
         records = []
         context_history = {key: [] for key in selected}
         observations = [row for row in state.observations.values()
-                        if (ativo is None and plano_id is None) or row['ativo'] in assets]
-        observation_ids = {row['mensagem_id'] for row in observations}
+                        if (asset is None and plan_id is None) or row['asset'] in assets]
+        observation_ids = {row['message_id'] for row in observations}
         for identifier_in_state, record in state.events.items():
-            owner = record.message.get('plano_id')
-            kind = record.message['tipo']
-            if owner in selected and kind in {'PLANO', 'REVISAO', 'INVALIDACAO', 'AVALIACAO'}:
+            owner = record.message.get('plan_id')
+            kind = record.message['type']
+            if owner in selected and kind in {'PLAN', 'REVISION', 'INVALIDATION', 'EVALUATION'}:
                 context_history[owner].append(record.message)
-            if (ativo is not None or plano_id is not None) and owner not in selected:
-                is_priority = kind == 'PRIORIZACAO' and record.message['dados']['ativo'] in assets
+            if (asset is not None or plan_id is not None) and owner not in selected:
+                is_priority = kind == 'PRIORITIZATION' and record.message['data']['asset'] in assets
                 if identifier_in_state not in observation_ids and not is_priority:
                     continue
-            item = {'id': identifier_in_state, 'tipo': record.message['tipo'],
-                    'efeitos': list(record.effects)}
-            for key in ('corrige', 'plano_id', 'revisao_base', 'ordem_id', 'posicao_id'):
+            item = {'id': identifier_in_state, 'type': record.message['type'],
+                    'effects': list(record.effects)}
+            for key in ('corrects', 'plan_id', 'base_revision', 'order_id', 'position_id'):
                 if key in record.message:
                     item[key] = record.message[key]
             records.append(item)
-        data = {'snapshot_id': state.snapshot_id, 'versao': state.version, 'planos': plans,
-                'observacoes': observations, 'registros': records}
+        data = {'snapshot_id': state.snapshot_id, 'version': state.version, 'plans': plans,
+                'observations': observations, 'records': records}
         if detailed:
-            data['contexto'] = [
+            data['context'] = [
                 self._plan_context(key, plan, context_history[key]) for key, plan in selected.items()
             ]
         if self._wire_version != VERSION:
-            data['prioridades'] = [priority for asset, priority in state.priorities.items()
-                                   if (ativo is None and plano_id is None) or asset in assets]
-        return self._export('ESTADO', identifier, now, data)
+            data['priorities'] = [priority for asset, priority in state.priorities.items()
+                                   if (asset is None and plan_id is None) or asset in assets]
+        return self._export('STATE', identifier, now, data)

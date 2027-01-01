@@ -1,0 +1,670 @@
+{
+  "investigative_plan": {
+    "schema": "strategos/1",
+    "id": "msg-plano",
+    "type": "PLAN",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:00:00-03:00",
+    "origin": "agente-simulado",
+    "plan_id": "plano-1",
+    "data": {
+      "asset": "SINT3",
+      "revision": 1,
+      "primary": "Hipótese compradora exclusivamente sintética.",
+      "rival": "A hipótese rival permanece inconclusiva.",
+      "scenarios": [
+        {
+          "id": "cenario-1",
+          "side": "buy",
+          "entry": {
+            "minimum": "9.90",
+            "maximum": "10.00",
+            "unit": "BRL/share"
+          },
+          "displacement_limit": "0.30",
+          "unit": "BRL/share",
+          "conditions": [
+            {
+              "id": "criterio-1",
+              "mode": "interpretive",
+              "description": "Avaliar a evidência sintética no contexto do plano.",
+              "required": true
+            }
+          ],
+          "combination": "ALL",
+          "state": "waiting"
+        },
+        {
+          "id": "neutro-1",
+          "side": "neutral",
+          "entry": null,
+          "displacement_limit": "0.30",
+          "unit": "BRL/share",
+          "conditions": [
+            {
+              "id": "criterio-1",
+              "mode": "interpretive",
+              "description": "Avaliar a evidência sintética no contexto do plano.",
+              "required": true
+            }
+          ],
+          "combination": "ALL",
+          "state": "investigating",
+          "missing_data": [
+            "Regiao de entrada e dado discriminante."
+          ]
+        }
+      ],
+      "valid_until": "2026-12-09T16:00:00-03:00",
+      "methodology_references": [
+        "referencia-sintetica"
+      ],
+      "strategy": {
+        "methodology_version": "demo-1",
+        "horizon": "sessao sintetica",
+        "stance": "BEFORE",
+        "movement": "hipotese de deslocamento",
+        "fuel": "a investigar",
+        "trajectory": "indeterminada",
+        "remaining_path": "a investigar",
+        "missing_evidence": [
+          "observacao adicional"
+        ],
+        "analytical_invalidation": "prova contraria ao movimento",
+        "financial_stop": null,
+        "next_discriminating_data": "observacao adicional",
+        "abc_records": [
+          {
+            "id": "a-demo",
+            "type": "A",
+            "revision": 1,
+            "content": "Registro sintetico inicial."
+          }
+        ]
+      }
+    }
+  },
+  "selective_export": {
+    "schema": "strategos/1",
+    "id": "export-contexto",
+    "type": "STATE",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T11:00:00-03:00",
+    "origin": "strategos",
+    "data": {
+      "snapshot_id": "snapshot-2",
+      "version": 2,
+      "plans": [
+        {
+          "plan_id": "plano-1",
+          "asset": "SINT3",
+          "revision": 1,
+          "state": "active",
+          "message_id": "msg-plano",
+          "valid_until": "2026-12-09T16:00:00-03:00"
+        }
+      ],
+      "observations": [
+        {
+          "asset": "SINT3",
+          "field": "price",
+          "value": "9.95",
+          "unit": "BRL/share",
+          "observed_at": "2026-12-09T10:15:00-03:00",
+          "source": "fixture-sintetica",
+          "valid_until": "2026-12-09T12:00:00-03:00",
+          "evidence_id": null,
+          "message_id": "msg-observacao"
+        }
+      ],
+      "records": [
+        {
+          "id": "msg-plano",
+          "type": "PLAN",
+          "effects": [
+            "PLAN_PROPOSED"
+          ],
+          "plan_id": "plano-1"
+        },
+        {
+          "id": "msg-observacao",
+          "type": "OBSERVATION",
+          "effects": [
+            "OBSERVATION_UPDATED"
+          ]
+        }
+      ],
+      "context": [
+        {
+          "plan_id": "plano-1",
+          "revision": 1,
+          "current": {
+            "asset": "SINT3",
+            "revision": 1,
+            "primary": "Hipótese compradora exclusivamente sintética.",
+            "rival": "A hipótese rival permanece inconclusiva.",
+            "scenarios": [
+              {
+                "id": "cenario-1",
+                "side": "buy",
+                "entry": {
+                  "minimum": "9.90",
+                  "maximum": "10.00",
+                  "unit": "BRL/share"
+                },
+                "displacement_limit": "0.30",
+                "unit": "BRL/share",
+                "conditions": [
+                  {
+                    "id": "criterio-1",
+                    "mode": "interpretive",
+                    "description": "Avaliar a evidência sintética no contexto do plano.",
+                    "required": true
+                  }
+                ],
+                "combination": "ALL",
+                "state": "waiting"
+              },
+              {
+                "id": "neutro-1",
+                "side": "neutral",
+                "entry": null,
+                "displacement_limit": "0.30",
+                "unit": "BRL/share",
+                "conditions": [
+                  {
+                    "id": "criterio-1",
+                    "mode": "interpretive",
+                    "description": "Avaliar a evidência sintética no contexto do plano.",
+                    "required": true
+                  }
+                ],
+                "combination": "ALL",
+                "state": "investigating",
+                "missing_data": [
+                  "Regiao de entrada e dado discriminante."
+                ]
+              }
+            ],
+            "valid_until": "2026-12-09T16:00:00-03:00",
+            "methodology_references": [
+              "referencia-sintetica"
+            ],
+            "strategy": {
+              "methodology_version": "demo-1",
+              "horizon": "sessao sintetica",
+              "stance": "BEFORE",
+              "movement": "hipotese de deslocamento",
+              "fuel": "a investigar",
+              "trajectory": "indeterminada",
+              "remaining_path": "a investigar",
+              "missing_evidence": [
+                "observacao adicional"
+              ],
+              "analytical_invalidation": "prova contraria ao movimento",
+              "financial_stop": null,
+              "next_discriminating_data": "observacao adicional",
+              "abc_records": [
+                {
+                  "id": "a-demo",
+                  "type": "A",
+                  "revision": 1,
+                  "content": "Registro sintetico inicial."
+                }
+              ]
+            }
+          },
+          "history": [
+            {
+              "schema": "strategos/1",
+              "id": "msg-plano",
+              "type": "PLAN",
+              "session": "sintetica-2026-12-09",
+              "created_at": "2026-12-09T10:00:00-03:00",
+              "origin": "agente-simulado",
+              "plan_id": "plano-1",
+              "data": {
+                "asset": "SINT3",
+                "revision": 1,
+                "primary": "Hipótese compradora exclusivamente sintética.",
+                "rival": "A hipótese rival permanece inconclusiva.",
+                "scenarios": [
+                  {
+                    "id": "cenario-1",
+                    "side": "buy",
+                    "entry": {
+                      "minimum": "9.90",
+                      "maximum": "10.00",
+                      "unit": "BRL/share"
+                    },
+                    "displacement_limit": "0.30",
+                    "unit": "BRL/share",
+                    "conditions": [
+                      {
+                        "id": "criterio-1",
+                        "mode": "interpretive",
+                        "description": "Avaliar a evidência sintética no contexto do plano.",
+                        "required": true
+                      }
+                    ],
+                    "combination": "ALL",
+                    "state": "waiting"
+                  },
+                  {
+                    "id": "neutro-1",
+                    "side": "neutral",
+                    "entry": null,
+                    "displacement_limit": "0.30",
+                    "unit": "BRL/share",
+                    "conditions": [
+                      {
+                        "id": "criterio-1",
+                        "mode": "interpretive",
+                        "description": "Avaliar a evidência sintética no contexto do plano.",
+                        "required": true
+                      }
+                    ],
+                    "combination": "ALL",
+                    "state": "investigating",
+                    "missing_data": [
+                      "Regiao de entrada e dado discriminante."
+                    ]
+                  }
+                ],
+                "valid_until": "2026-12-09T16:00:00-03:00",
+                "methodology_references": [
+                  "referencia-sintetica"
+                ],
+                "strategy": {
+                  "methodology_version": "demo-1",
+                  "horizon": "sessao sintetica",
+                  "stance": "BEFORE",
+                  "movement": "hipotese de deslocamento",
+                  "fuel": "a investigar",
+                  "trajectory": "indeterminada",
+                  "remaining_path": "a investigar",
+                  "missing_evidence": [
+                    "observacao adicional"
+                  ],
+                  "analytical_invalidation": "prova contraria ao movimento",
+                  "financial_stop": null,
+                  "next_discriminating_data": "observacao adicional",
+                  "abc_records": [
+                    {
+                      "id": "a-demo",
+                      "type": "A",
+                      "revision": 1,
+                      "content": "Registro sintetico inicial."
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "referenced_observations": []
+        }
+      ]
+    }
+  },
+  "calculator": {
+    "quantity": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-quantidade",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "quantity",
+          "entry": "10.00",
+          "exit": "10.05",
+          "quantity": 400
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-quantidade",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "quantity",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [
+            "synthetic-F1",
+            "synthetic-instrument",
+            "synthetic-costs"
+          ],
+          "premises_used": {
+            "entry": "10.00",
+            "exit": "10.05",
+            "quantity": 400
+          },
+          "status": "CALCULATED",
+          "reasons": [
+            "PENDING_CONFIGURATION:PROVISION"
+          ],
+          "gross": "20.00",
+          "costs": "2.802000",
+          "after_costs": "17.198000",
+          "provision": null,
+          "after_provision": null,
+          "calculated_quantity": 400,
+          "request_id": "calc-quantidade"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    },
+    "objective": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-objetivo",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "objective",
+          "entry": "10.00",
+          "exit": "10.05",
+          "objective": "25"
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-objetivo",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "objective",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [
+            "synthetic-F1",
+            "synthetic-instrument",
+            "synthetic-costs",
+            "synthetic-zero"
+          ],
+          "premises_used": {
+            "entry": "10.00",
+            "exit": "10.05",
+            "objective": "25"
+          },
+          "status": "CALCULATED",
+          "reasons": [],
+          "required": 600,
+          "gross": "30.00",
+          "costs": "3.203000",
+          "after_costs": "26.797000",
+          "provision": "0",
+          "after_provision": "26.797000",
+          "calculated_quantity": 600,
+          "request_id": "calc-objetivo"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    },
+    "displacement": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-deslocamento",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "displacement",
+          "entry": "10.00",
+          "quantity": 400,
+          "objective": "20"
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-deslocamento",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "displacement",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [
+            "synthetic-F1",
+            "synthetic-instrument",
+            "synthetic-costs",
+            "synthetic-zero"
+          ],
+          "premises_used": {
+            "entry": "10.00",
+            "quantity": 400,
+            "objective": "20"
+          },
+          "status": "CALCULATED",
+          "reasons": [],
+          "displacement": "0.06",
+          "exit_price": "10.06",
+          "gross": "24.00",
+          "costs": "2.802400",
+          "after_costs": "21.197600",
+          "provision": "0",
+          "after_provision": "21.197600",
+          "calculated_quantity": 400,
+          "request_id": "calc-deslocamento"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    },
+    "risk": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-risco",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "risk",
+          "entry": "10.00",
+          "adverse_exit": "9.95"
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-risco",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "risk",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [
+            "synthetic-F1",
+            "synthetic-instrument",
+            "synthetic-costs"
+          ],
+          "premises_used": {
+            "entry": "10.00",
+            "adverse_exit": "9.95"
+          },
+          "status": "CALCULATED",
+          "reasons": [],
+          "risk_quantity": 500,
+          "estimated_loss": "27.997500",
+          "request_id": "calc-risco"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    },
+    "capital": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-capital",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "capital",
+          "entry": "10.00",
+          "exit": "10.05",
+          "adverse_exit": "9.95",
+          "objective": "25",
+          "selected": 500
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-capital",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "capital",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [
+            "synthetic-F1",
+            "synthetic-instrument",
+            "synthetic-costs",
+            "synthetic-zero"
+          ],
+          "premises_used": {
+            "entry": "10.00",
+            "exit": "10.05",
+            "adverse_exit": "9.95",
+            "objective": "25",
+            "selected": 500
+          },
+          "status": "CALCULATED",
+          "reasons": [
+            "GOAL_INCOMPATIBLE",
+            "SELECTED_QUANTITY_EXCESS"
+          ],
+          "required": 600,
+          "admissible": 400,
+          "selected": 500,
+          "risk_quantity": 500,
+          "objective_status": "GOAL_INCOMPATIBLE",
+          "selection_status": "SELECTED_QUANTITY_EXCESS",
+          "gross": "20.00",
+          "costs": "2.802000",
+          "after_costs": "17.198000",
+          "provision": "0",
+          "after_provision": "17.198000",
+          "calculated_quantity": 400,
+          "request_id": "calc-capital"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    },
+    "indeterminado": {
+      "request": {
+        "schema": "strategos/1",
+        "session": "sintetica-2026-12-09",
+        "origin": "agente-simulado",
+        "plan_id": "plano-1",
+        "id": "calc-indeterminado",
+        "type": "CALCULATION_REQUEST",
+        "base_revision": 1,
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "quantity",
+          "entry": null
+        }
+      },
+      "result": {
+        "schema": "strategos/1",
+        "id": "export-indeterminado",
+        "type": "CALCULATION_RESULT",
+        "session": "sintetica-2026-12-09",
+        "created_at": "2026-12-09T11:00:00-03:00",
+        "origin": "strategos",
+        "data": {
+          "scenario_id": "cenario-1",
+          "calculation_mode": "quantity",
+          "version": "strategos.core/1.0",
+          "currency": "BRL",
+          "price_unit": "BRL/share",
+          "side": "buy",
+          "configurations": [],
+          "premises_used": {},
+          "status": "UNDETERMINED",
+          "reasons": [
+            "INSUFFICIENT_DATA:ENTRY",
+            "INSUFFICIENT_DATA:EXIT",
+            "INSUFFICIENT_DATA:QUANTITY"
+          ],
+          "request_id": "calc-indeterminado"
+        },
+        "plan_id": "plano-1",
+        "base_revision": 1
+      }
+    }
+  },
+  "rejected_overwrite": {
+    "message": {
+      "schema": "strategos/1",
+      "session": "sintetica-2026-12-09",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "id": "calc-risco",
+      "type": "CALCULATION_REQUEST",
+      "base_revision": 1,
+      "created_at": "2026-12-09T11:00:00-03:00",
+      "data": {
+        "scenario_id": "cenario-1",
+        "calculation_mode": "risk",
+        "entry": "10.00",
+        "adverse_exit": "9.95",
+        "orcamento_diario": "999"
+      }
+    },
+    "error": "UNKNOWN_FIELD"
+  }
+}

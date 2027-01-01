@@ -20,39 +20,39 @@ def _fail(code, detail):
 
 def _id(value):
     if type(value) is not str or not value.strip() or len(value) > 200:
-        _fail('ENTRADA_INVALIDA', 'id')
+        _fail('INVALID_INPUT', 'id')
 
 
 def _decimal(value, name, positive=False):
     if type(value) is not Decimal or not value.is_finite():
-        _fail('ENTRADA_INVALIDA', name + ' requires finite Decimal')
+        _fail('INVALID_INPUT', name + ' requires finite Decimal')
     parts = value.as_tuple()
     if len(parts.digits) > 18 or not -8 <= parts.exponent <= 12 or value.adjusted() > 17:
-        _fail('FORA_DO_DOMINIO_CALCULAVEL', name)
+        _fail('OUTSIDE_CALCULABLE_DOMAIN', name)
     if value < 0 or (positive and value == 0):
-        _fail('ENTRADA_INVALIDA', name)
+        _fail('INVALID_INPUT', name)
 
 
 def _integer(value, name, minimum=1):
     if type(value) is not int or not minimum <= value <= 10**12:
-        _fail('ENTRADA_INVALIDA', name)
+        _fail('INVALID_INPUT', name)
 
 
 def _price(value, config):
     _decimal(value, 'price', positive=True)
     with localcontext(CONTEXT):
         if value % config.tick:
-            _fail('PRECO_FORA_DA_GRADE', 'price')
+            _fail('PRICE_OFF_GRID', 'price')
         if value > config.max_price:
-            _fail('FORA_DO_DOMINIO_CALCULAVEL', 'price')
+            _fail('OUTSIDE_CALCULABLE_DOMAIN', 'price')
 
 
 def _quantity(value, config):
     _integer(value, 'quantity')
     if value % config.lot:
-        _fail('QUANTIDADE_FORA_DA_GRADE', 'quantity')
+        _fail('QUANTITY_OFF_GRID', 'quantity')
     if value > config.max_quantity:
-        _fail('FORA_DO_DOMINIO_CALCULAVEL', 'quantity')
+        _fail('OUTSIDE_CALCULABLE_DOMAIN', 'quantity')
 
 
 @dataclass(frozen=True)
@@ -82,7 +82,7 @@ class Costs:
         _decimal(self.fixed, 'fixed')
         _decimal(self.bilateral_rate, 'bilateral_rate')
         if self.bilateral_rate >= 1:
-            _fail('ENTRADA_INVALIDA', 'bilateral_rate must be below 1')
+            _fail('INVALID_INPUT', 'bilateral_rate must be below 1')
 
 
 @dataclass(frozen=True)
@@ -97,9 +97,9 @@ class Scenario:
     def __post_init__(self):
         _id(self.id)
         if type(self.config) is not Config or type(self.costs) is not Costs:
-            _fail('ENTRADA_INVALIDA', 'config and costs')
+            _fail('INVALID_INPUT', 'config and costs')
         if type(self.direction) is not int or self.direction not in (1, -1):
-            _fail('ENTRADA_INVALIDA', 'direction')
+            _fail('INVALID_INPUT', 'direction')
         _price(self.entry, self.config)
         _price(self.exit, self.config)
 
@@ -127,7 +127,7 @@ class FixedProvision:
     def __post_init__(self):
         _id(self.id)
         if type(self.delta) is not Decimal:
-            _fail('ENTRADA_INVALIDA', 'provision.delta requires finite Decimal')
+            _fail('INVALID_INPUT', 'provision.delta requires finite Decimal')
         _decimal(self.delta.copy_abs(), 'provision.delta')
 
     def amount(self, net):
@@ -143,7 +143,7 @@ class ProjectedProvision:
         _id(self.id)
         _decimal(self.rate, 'provision.rate')
         if self.rate >= 1:
-            _fail('ENTRADA_INVALIDA', 'provision.rate')
+            _fail('INVALID_INPUT', 'provision.rate')
 
     def amount(self, net):
         return max(Decimal(0), net) * self.rate
@@ -213,35 +213,35 @@ def _with_provision(calculation, provision):
 
 def _check_provision(provision):
     if provision is not None and type(provision) not in (FixedProvision, ProjectedProvision):
-        _fail('ENTRADA_INVALIDA', 'provision')
+        _fail('INVALID_INPUT', 'provision')
 
 
 def validate_new_entry(s: Scenario, *, target: Decimal, invalidation: Decimal,
                        displacement: Decimal) -> None:
     """Check new-entry references. Displacement is favorable BRL per share."""
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     _price(target, s.config)
     _price(invalidation, s.config)
     if type(displacement) is not Decimal or not displacement.is_finite():
-        _fail('ENTRADA_INVALIDA', 'displacement requires finite Decimal')
+        _fail('INVALID_INPUT', 'displacement requires finite Decimal')
     with localcontext(CONTEXT):
         favorable_move = s.direction * (target - s.entry)
         if favorable_move <= 0 or s.direction * (invalidation - s.entry) >= 0:
-            _fail('DIRECAO_INCOERENTE', 'target or invalidation')
+            _fail('INCOHERENT_DIRECTION', 'target or invalidation')
         if displacement != favorable_move:
-            _fail('ENTRADA_INVALIDA', 'displacement does not match target')
+            _fail('INVALID_INPUT', 'displacement does not match target')
 
 
 def by_quantity(s: Scenario, quantity: int, *, provision=None) -> Result:
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     _quantity(quantity, s.config)
     with localcontext(CONTEXT):
         gross, cost = _gross_and_cost(s, quantity, s.exit)
         net = gross - cost
         result = Result(SCHEMA_VERSION, s.id, (s.config.id, s.costs.id, None),
-                        quantity, gross, cost, net, None, None, 'CONFIGURACAO_PENDENTE:PROVISAO')
+                        quantity, gross, cost, net, None, None, 'PENDING_CONFIGURATION:PROVISION')
         _check_provision(provision)
         return _with_provision(result, provision)
 
@@ -255,31 +255,31 @@ def _gross_and_cost(s, quantity, exit_price):
 def by_objective(s: Scenario, goal: Decimal | None = None, *,
                  provision: FixedProvision | None = None) -> ObjectiveResult:
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     _check_provision(provision)
     if goal is None:
-        return ObjectiveResult('INDETERMINADO', 'DADOS_INSUFICIENTES:OBJETIVO')
+        return ObjectiveResult('UNDETERMINED', 'INSUFFICIENT_DATA:OBJECTIVE')
     _decimal(goal, 'goal', positive=True)
     if provision is None:
-        return ObjectiveResult('INDETERMINADO', 'CONFIGURACAO_PENDENTE:PROVISAO')
+        return ObjectiveResult('UNDETERMINED', 'PENDING_CONFIGURATION:PROVISION')
 
     lot = s.config.lot
     with localcontext(CONTEXT):
         first = _with_provision(by_quantity(s, lot), provision)
         if first.L >= goal:
-            return ObjectiveResult('CALCULADO', required_quantity=lot, calculation=first)
+            return ObjectiveResult('CALCULATED', required_quantity=lot, calculation=first)
         unit_net = s.direction * (s.exit - s.entry) - s.costs.bilateral_rate * (s.entry + s.exit)
         if unit_net <= 0:
-            return ObjectiveResult('SEM_SOLUCAO', 'RESULTADO_NAO_CRESCENTE')
+            return ObjectiveResult('NO_SOLUTION', 'NON_INCREASING_RESULT')
 
         stop = s.config.max_quantity // lot + 1
         index = _first_true(
             2, stop, lambda i: by_quantity(s, i * lot, provision=provision).L >= goal,
         )
         if index == stop:
-            return ObjectiveResult('FORA_DO_DOMINIO_CALCULAVEL', 'LIMITE_DE_QUANTIDADE')
+            return ObjectiveResult('OUTSIDE_CALCULABLE_DOMAIN', 'QUANTITY_LIMIT')
         quantity = index * lot
-        return ObjectiveResult('CALCULADO', required_quantity=quantity,
+        return ObjectiveResult('CALCULATED', required_quantity=quantity,
                                calculation=_with_provision(by_quantity(s, quantity), provision))
 
 
@@ -317,18 +317,18 @@ def _supported_exit_at_or_beyond(price, config, direction):
 def by_displacement(s: Scenario, quantity: int | None = None, goal: Decimal | None = None, *,
                     provision: FixedProvision | None = None) -> DisplacementResult:
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     _check_provision(provision)
     if quantity is not None:
         _quantity(quantity, s.config)
     if goal is not None:
         _decimal(goal, 'goal', positive=True)
     if quantity is None:
-        return DisplacementResult('INDETERMINADO', 'DADOS_INSUFICIENTES:QUANTIDADE')
+        return DisplacementResult('UNDETERMINED', 'INSUFFICIENT_DATA:QUANTITY')
     if goal is None:
-        return DisplacementResult('INDETERMINADO', 'DADOS_INSUFICIENTES:OBJETIVO')
+        return DisplacementResult('UNDETERMINED', 'INSUFFICIENT_DATA:OBJECTIVE')
     if provision is None:
-        return DisplacementResult('INDETERMINADO', 'CONFIGURACAO_PENDENTE:PROVISAO')
+        return DisplacementResult('UNDETERMINED', 'PENDING_CONFIGURATION:PROVISION')
 
     with localcontext(CONTEXT):
         tick = s.config.tick
@@ -350,11 +350,11 @@ def by_displacement(s: Scenario, quantity: int | None = None, goal: Decimal | No
             if price is not None:
                 candidate = replace(s, exit=price)
                 calculation = _with_provision(by_quantity(candidate, quantity), provision)
-                return DisplacementResult('CALCULADO', displacement=s.direction * (price - s.entry),
+                return DisplacementResult('CALCULATED', displacement=s.direction * (price - s.entry),
                                           exit_price=price, calculation=calculation)
         if s.direction == -1:
-            return DisplacementResult('SEM_SOLUCAO', 'LIMITE_DE_PRECO_POSITIVO')
-        return DisplacementResult('FORA_DO_DOMINIO_CALCULAVEL', 'LIMITE_DE_PRECO')
+            return DisplacementResult('NO_SOLUTION', 'POSITIVE_PRICE_LIMIT')
+        return DisplacementResult('OUTSIDE_CALCULABLE_DOMAIN', 'PRICE_LIMIT')
 
 
 def by_risk(s: Scenario, *, adverse_exit: Decimal | None = None,
@@ -362,22 +362,22 @@ def by_risk(s: Scenario, *, adverse_exit: Decimal | None = None,
             daily_budget: Decimal | None = None) -> RiskResult:
     """Size against an explicit adverse exit and usable budgets in BRL."""
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     if trade_budget is not None:
         _decimal(trade_budget, 'trade_budget')
     if daily_budget is not None:
         _decimal(daily_budget, 'daily_budget')
     if adverse_exit is None:
-        return RiskResult('INDETERMINADO', 'DADOS_INSUFICIENTES:SAIDA_ADVERSA')
+        return RiskResult('UNDETERMINED', 'INSUFFICIENT_DATA:ADVERSE_EXIT')
 
     adverse = replace(s, exit=adverse_exit)
     with localcontext(CONTEXT):
         if s.direction * (adverse.exit - s.entry) > 0:
-            _fail('DIRECAO_INCOERENTE', 'adverse_exit')
+            _fail('INCOHERENT_DIRECTION', 'adverse_exit')
         if trade_budget is None:
-            return RiskResult('INDETERMINADO', 'CONFIGURACAO_PENDENTE:RISCO_POR_OPERACAO')
+            return RiskResult('UNDETERMINED', 'PENDING_CONFIGURATION:TRADE_RISK')
         if daily_budget is None:
-            return RiskResult('INDETERMINADO', 'CONFIGURACAO_PENDENTE:RISCO_DIARIO')
+            return RiskResult('UNDETERMINED', 'PENDING_CONFIGURATION:DAILY_RISK')
 
         budget = min(trade_budget, daily_budget)
         lot = s.config.lot
@@ -389,7 +389,7 @@ def by_risk(s: Scenario, *, adverse_exit: Decimal | None = None,
         first_excess = _first_true(1, s.config.max_quantity // lot + 1,
                                    lambda i: loss(i) > budget)
         last_allowed = first_excess - 1
-        return RiskResult('CALCULADO', risk_quantity=last_allowed * lot,
+        return RiskResult('CALCULATED', risk_quantity=last_allowed * lot,
                           estimated_loss=loss(last_allowed) if last_allowed else Decimal(0))
 
 
@@ -409,7 +409,7 @@ def by_capital(
 ) -> CapitalResult:
     """Intersect upper bounds. Exposure is in BRL and other caps are in shares."""
     if type(s) is not Scenario:
-        _fail('ENTRADA_INVALIDA', 'scenario')
+        _fail('INVALID_INPUT', 'scenario')
     _check_provision(provision)
     if selected_quantity is not None:
         _quantity(selected_quantity, s.config)
@@ -419,7 +419,7 @@ def by_capital(
     max_lots = s.config.max_quantity // lot
     exposure_quantity = None
     if exposure_budget is None:
-        reasons.append('CONFIGURACAO_PENDENTE:EXPOSICAO')
+        reasons.append('PENDING_CONFIGURATION:EXPOSURE')
     else:
         _decimal(exposure_budget, 'exposure_budget')
         price = s.entry if exposure_entry is None else exposure_entry
@@ -430,14 +430,14 @@ def by_capital(
 
     margin_quantity = None
     if margin_quantity_limit is None:
-        reasons.append('CONFIGURACAO_PENDENTE:MARGEM')
+        reasons.append('PENDING_CONFIGURATION:MARGIN')
     else:
         _integer(margin_quantity_limit, 'margin_quantity_limit', minimum=0)
         margin_quantity = min(max_lots, margin_quantity_limit // lot) * lot
 
     liquidity_quantity = None
     if liquidity_quantity_limit is None:
-        reasons.append('DADOS_INSUFICIENTES:LIQUIDEZ')
+        reasons.append('INSUFFICIENT_DATA:LIQUIDITY')
     else:
         _integer(liquidity_quantity_limit, 'liquidity_quantity_limit', minimum=0)
         liquidity_quantity = min(max_lots, liquidity_quantity_limit // lot) * lot
@@ -449,21 +449,21 @@ def by_capital(
 
     admissible = None
     calculation = None
-    status = 'ADMISSIBILIDADE_INDETERMINADA'
+    status = 'ADMISSIBILITY_UNDETERMINED'
     if not reasons:
         admissible = min(exposure_quantity, margin_quantity, liquidity_quantity, risk.risk_quantity)
-        status = 'CALCULADO'
+        status = 'CALCULATED'
         if admissible > 0:
             calculation = _with_provision(by_quantity(s, admissible), provision)
 
     selection_status = None
     if selected_quantity is not None:
         if admissible is None:
-            selection_status = 'ADMISSIBILIDADE_INDETERMINADA'
+            selection_status = 'ADMISSIBILITY_UNDETERMINED'
         elif selected_quantity > admissible:
-            selection_status = 'QUANTIDADE_SELECIONADA_EXCEDENTE'
+            selection_status = 'SELECTED_QUANTITY_EXCESS'
         else:
-            selection_status = 'QUANTIDADE_SELECIONADA_ADMISSIVEL'
+            selection_status = 'SELECTED_QUANTITY_ADMISSIBLE'
 
     required = None
     objective_status = None
@@ -475,11 +475,11 @@ def by_capital(
         objective_reason = objective.reason
         if required is not None:
             if admissible is None:
-                objective_status = 'ADMISSIBILIDADE_INDETERMINADA'
+                objective_status = 'ADMISSIBILITY_UNDETERMINED'
             elif required > admissible:
-                objective_status = 'META_INCOMPATIVEL'
+                objective_status = 'GOAL_INCOMPATIBLE'
             else:
-                objective_status = 'META_COMPATIVEL'
+                objective_status = 'GOAL_COMPATIBLE'
 
     return CapitalResult(
         status=status, reasons=tuple(reasons), risk_quantity=risk.risk_quantity,

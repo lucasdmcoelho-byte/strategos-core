@@ -1,0 +1,191 @@
+{
+  "plan": {
+    "schema": "strategos/1",
+    "id": "msg-plano",
+    "type": "PLAN",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:00:00-03:00",
+    "origin": "agente-simulado",
+    "plan_id": "plano-1",
+    "data": {
+      "asset": "SINT3",
+      "revision": 1,
+      "primary": "Hipótese compradora exclusivamente sintética.",
+      "rival": "A hipótese rival permanece inconclusiva.",
+      "scenarios": [
+        {
+          "id": "cenario-1",
+          "side": "buy",
+          "entry": {
+            "minimum": "9.90",
+            "maximum": "10.00",
+            "unit": "BRL/share"
+          },
+          "displacement_limit": "0.30",
+          "unit": "BRL/share",
+          "conditions": [
+            {
+              "id": "criterio-1",
+              "mode": "interpretive",
+              "description": "Avaliar a evidência sintética no contexto do plano.",
+              "required": true
+            }
+          ],
+          "combination": "ALL",
+          "state": "waiting"
+        }
+      ],
+      "valid_until": "2026-12-09T16:00:00-03:00",
+      "methodology_references": [
+        "referencia-sintetica"
+      ]
+    }
+  },
+  "observation": {
+    "schema": "strategos/1",
+    "id": "msg-observacao",
+    "type": "OBSERVATION",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:20:00-03:00",
+    "origin": "agente-simulado",
+    "data": {
+      "items": [
+        {
+          "asset": "SINT3",
+          "field": "price",
+          "value": "9.95",
+          "unit": "BRL/share",
+          "observed_at": "2026-12-09T10:15:00-03:00",
+          "source": "fixture-sintetica",
+          "valid_until": "2026-12-09T12:00:00-03:00",
+          "evidence_id": null
+        }
+      ]
+    }
+  },
+  "state": {
+    "schema": "strategos/1",
+    "id": "msg-estado",
+    "type": "STATE",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:25:00-03:00",
+    "origin": "strategos",
+    "data": {
+      "snapshot_id": "snapshot-2",
+      "version": 2,
+      "plans": [
+        {
+          "plan_id": "plano-1",
+          "asset": "SINT3",
+          "revision": 1,
+          "state": "active",
+          "message_id": "msg-plano",
+          "valid_until": "2026-12-09T16:00:00-03:00"
+        }
+      ],
+      "observations": [
+        {
+          "asset": "SINT3",
+          "field": "price",
+          "value": "9.95",
+          "unit": "BRL/share",
+          "observed_at": "2026-12-09T10:15:00-03:00",
+          "source": "fixture-sintetica",
+          "valid_until": "2026-12-09T12:00:00-03:00",
+          "evidence_id": null,
+          "message_id": "msg-observacao"
+        }
+      ],
+      "records": [
+        {
+          "id": "msg-plano",
+          "type": "PLAN",
+          "effects": [
+            "PLAN_PROPOSED"
+          ],
+          "plan_id": "plano-1"
+        },
+        {
+          "id": "msg-observacao",
+          "type": "OBSERVATION",
+          "effects": [
+            "OBSERVATION_UPDATED"
+          ]
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "schema": "strategos/1",
+    "id": "msg-avaliacao",
+    "type": "EVALUATION",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:35:00-03:00",
+    "origin": "agente-simulado",
+    "plan_id": "plano-1",
+    "base_revision": 1,
+    "data": {
+      "scenario_id": "cenario-1",
+      "condition_id": "criterio-1",
+      "state": "inconclusive",
+      "observed_at": "2026-12-09T10:25:00-03:00",
+      "valid_until": "2026-12-09T12:00:00-03:00",
+      "justification": "Uma observação sintética não resolve a condição interpretativa.",
+      "snapshot_id": "snapshot-2",
+      "observation_ids": [
+        "msg-observacao"
+      ]
+    }
+  },
+  "revision": {
+    "schema": "strategos/1",
+    "id": "msg-revisao",
+    "type": "REVISION",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:40:00-03:00",
+    "origin": "agente-simulado",
+    "plan_id": "plano-1",
+    "base_revision": 1,
+    "data": {
+      "reason": "Preservar a hipótese rival na nova revisão sintética.",
+      "primary": "Hipótese compradora sintética mantida sob condição.",
+      "valid_until": "2026-12-09T16:00:00-03:00"
+    }
+  },
+  "ordem": {
+    "schema": "strategos/1",
+    "id": "msg-ordem",
+    "type": "ORDER",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:30:00-03:00",
+    "origin": "agente-simulado",
+    "order_id": "ordem-sintetica",
+    "data": {
+      "action": "register",
+      "asset": "SINT3",
+      "side": "buy",
+      "quantity": 100,
+      "limit_price": "9.95",
+      "unit": "BRL/share",
+      "operator_declaration": "Declaração fictícia para testar a confirmação separada."
+    }
+  },
+  "fill": {
+    "schema": "strategos/1",
+    "id": "msg-fill",
+    "type": "FILL",
+    "session": "sintetica-2026-12-09",
+    "created_at": "2026-12-09T10:30:00-03:00",
+    "origin": "agente-simulado",
+    "order_id": "ordem-sintetica",
+    "data": {
+      "fill_id": "fill-sintetico",
+      "quantity": 100,
+      "price": "9.95",
+      "unit": "BRL/share",
+      "timestamp": "2026-12-09T10:29:00-03:00",
+      "costs": null,
+      "currency": "BRL"
+    }
+  }
+}

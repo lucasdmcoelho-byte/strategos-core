@@ -15,7 +15,7 @@ def fixture():
 
 class ObjectiveTests(unittest.TestCase):
     def test_missing_goal_is_indeterminate(self):
-        self.assertEqual(core.by_objective(fixture()).reason, 'DADOS_INSUFICIENTES:OBJETIVO')
+        self.assertEqual(core.by_objective(fixture()).reason, 'INSUFFICIENT_DATA:OBJECTIVE')
 
     def test_N05_minimum_lot_for_goal(self):
         provision = core.FixedProvision('synthetic-zero', D('0'))
@@ -24,7 +24,7 @@ class ObjectiveTests(unittest.TestCase):
             ctx.traps[Inexact] = True
             result = core.by_objective(fixture(), D('25'), provision=provision)
             self.assertEqual(ctx.prec, 2)
-        self.assertEqual(result.status, 'CALCULADO')
+        self.assertEqual(result.status, 'CALCULATED')
         self.assertEqual(result.required_quantity, 600)
         self.assertEqual(result.calculation.L, D('26.797000'))
         self.assertEqual(result.calculation.config_ids[-1], provision.id)
@@ -36,14 +36,14 @@ class ObjectiveTests(unittest.TestCase):
         limited = replace(s, config=replace(s.config, max_quantity=500))
         adverse = replace(s, exit=D('9.95'))
         self.assertEqual(core.by_objective(limited, D('25'), provision=provision).status,
-                         'FORA_DO_DOMINIO_CALCULAVEL')
+                         'OUTSIDE_CALCULABLE_DOMAIN')
         self.assertEqual(core.by_objective(adverse, D('25'), provision=provision).status,
-                         'SEM_SOLUCAO')
+                         'NO_SOLUTION')
 
     def test_P10_unknown_provision_and_explicit_signed_variation(self):
         result = core.by_objective(fixture(), D('25'))
         self.assertEqual((result.status, result.reason, result.required_quantity),
-                         ('INDETERMINADO', 'CONFIGURACAO_PENDENTE:PROVISAO', None))
+                         ('UNDETERMINED', 'PENDING_CONFIGURATION:PROVISION', None))
         provision = core.FixedProvision('synthetic-release', D('-5'))
         result = core.by_objective(fixture(), D('25'), provision=provision)
         self.assertEqual((result.required_quantity, result.calculation.L), (500, D('26.997500')))
@@ -55,15 +55,15 @@ class ObjectiveTests(unittest.TestCase):
 class DisplacementTests(unittest.TestCase):
     def test_omitted_quantity_or_goal_is_indeterminate(self):
         self.assertEqual(core.by_displacement(fixture(), goal=D(20)).reason,
-                         'DADOS_INSUFICIENTES:QUANTIDADE')
+                         'INSUFFICIENT_DATA:QUANTITY')
         self.assertEqual(core.by_displacement(fixture(), 400).reason,
-                         'DADOS_INSUFICIENTES:OBJETIVO')
+                         'INSUFFICIENT_DATA:OBJECTIVE')
 
     def test_N06_minimum_tick_for_goal(self):
         provision = core.FixedProvision('synthetic-zero', D('0'))
         result = core.by_displacement(fixture(), 400, D('20'), provision=provision)
         self.assertEqual((result.status, result.displacement, result.exit_price),
-                         ('CALCULADO', D('.06'), D('10.06')))
+                         ('CALCULATED', D('.06'), D('10.06')))
         self.assertEqual(result.calculation.L, D('21.197600'))
         self.assertEqual(core.by_quantity(fixture(), 400).N, D('17.198000'))
 
@@ -74,10 +74,10 @@ class DisplacementTests(unittest.TestCase):
         self.assertEqual((result.displacement, result.exit_price, result.calculation.L),
                          (D('.06'), D('9.94'), D('21.202400')))
         self.assertEqual(core.by_displacement(s, 100, D('1000'), provision=provision).status,
-                         'SEM_SOLUCAO')
+                         'NO_SOLUTION')
         buy = replace(fixture(), config=replace(s.config, max_price=D('10.05')))
         self.assertEqual(core.by_displacement(buy, 400, D('20'), provision=provision).status,
-                         'FORA_DO_DOMINIO_CALCULAVEL')
+                         'OUTSIDE_CALCULABLE_DOMAIN')
 
     def test_skips_ticks_outside_supported_price_precision(self):
         config = core.Config('synthetic-wide', 1, D('.01'), 1, D('10000000000000001'))
@@ -89,9 +89,9 @@ class DisplacementTests(unittest.TestCase):
 
     def test_missing_parameters_and_invalid_quantity(self):
         self.assertEqual(core.by_displacement(fixture(), 400, D('20')).reason,
-                         'CONFIGURACAO_PENDENTE:PROVISAO')
+                         'PENDING_CONFIGURATION:PROVISION')
         self.assertEqual(core.by_displacement(fixture(), None, D('20')).reason,
-                         'DADOS_INSUFICIENTES:QUANTIDADE')
+                         'INSUFFICIENT_DATA:QUANTITY')
         with self.assertRaises(core.CalculationError):
             core.by_displacement(fixture(), 401, D('20'))
 
@@ -112,24 +112,24 @@ class RiskTests(unittest.TestCase):
                 result = core.by_risk(s, adverse_exit=D('9.95'), trade_budget=D(trade),
                                       daily_budget=D(daily))
                 self.assertEqual((result.status, result.risk_quantity, result.estimated_loss),
-                                 ('CALCULADO', 500, D('27.997500')))
+                                 ('CALCULATED', 500, D('27.997500')))
         self.assertEqual(core.by_quantity(replace(s, exit=D('9.95')), 600).N, D('-33.197000'))
 
     def test_missing_risk_inputs_zero_capacity_and_sale(self):
         s = fixture()
         self.assertEqual(core.by_risk(s, trade_budget=D(30), daily_budget=D(30)).reason,
-                         'DADOS_INSUFICIENTES:SAIDA_ADVERSA')
+                         'INSUFFICIENT_DATA:ADVERSE_EXIT')
         self.assertEqual(core.by_risk(s, adverse_exit=D('9.95'), daily_budget=D(30)).reason,
-                         'CONFIGURACAO_PENDENTE:RISCO_POR_OPERACAO')
+                         'PENDING_CONFIGURATION:TRADE_RISK')
         self.assertEqual(core.by_risk(s, adverse_exit=D('9.95'), trade_budget=D(30)).reason,
-                         'CONFIGURACAO_PENDENTE:RISCO_DIARIO')
+                         'PENDING_CONFIGURATION:DAILY_RISK')
         result = core.by_risk(s, adverse_exit=D('9.95'), trade_budget=D(30), daily_budget=D(0))
         self.assertEqual((result.risk_quantity, result.estimated_loss), (0, D(0)))
         short = replace(s, direction=-1)
         result = core.by_risk(short, adverse_exit=D('10.05'), trade_budget=D(30),
                               daily_budget=D(30))
         self.assertEqual((result.risk_quantity, result.estimated_loss), (500, D('28.002500')))
-        with self.assertRaisesRegex(core.CalculationError, 'DIRECAO_INCOERENTE'):
+        with self.assertRaisesRegex(core.CalculationError, 'INCOHERENT_DIRECTION'):
             core.by_risk(short, adverse_exit=D('9.95'), trade_budget=D(30), daily_budget=D(30))
 
     def test_risk_accepts_only_valid_prices_and_budgets(self):
@@ -146,9 +146,9 @@ class CapitalTests(unittest.TestCase):
         self.assertEqual(result.exposure_quantity, 400)
         self.assertIsNone(result.admissible_quantity)
         self.assertIsNone(result.calculation)
-        self.assertEqual(result.status, 'ADMISSIBILIDADE_INDETERMINADA')
-        self.assertIn('CONFIGURACAO_PENDENTE:MARGEM', result.reasons)
-        self.assertIn('DADOS_INSUFICIENTES:LIQUIDEZ', result.reasons)
+        self.assertEqual(result.status, 'ADMISSIBILITY_UNDETERMINED')
+        self.assertIn('PENDING_CONFIGURATION:MARGIN', result.reasons)
+        self.assertIn('INSUFFICIENT_DATA:LIQUIDITY', result.reasons)
 
     def test_N09_and_P01_goal_never_changes_capacity(self):
         inputs = dict(exposure_budget=D('4000'), margin_quantity_limit=450,
@@ -162,8 +162,8 @@ class CapitalTests(unittest.TestCase):
                          (500, 400, 400, 700))
         self.assertEqual((incompatible.required_quantity, incompatible.admissible_quantity,
                           incompatible.selected_quantity), (600, 400, 400))
-        self.assertEqual(incompatible.objective_status, 'META_INCOMPATIVEL')
-        self.assertEqual(compatible.objective_status, 'META_COMPATIVEL')
+        self.assertEqual(incompatible.objective_status, 'GOAL_INCOMPATIBLE')
+        self.assertEqual(compatible.objective_status, 'GOAL_COMPATIBLE')
         self.assertEqual(compatible.admissible_quantity, 400)
         self.assertEqual(incompatible.calculation.L, D('17.198000'))
 
@@ -173,23 +173,23 @@ class CapitalTests(unittest.TestCase):
         unknown = core.by_capital(fixture(), selected_quantity=500, **inputs)
         self.assertEqual((unknown.risk_quantity, unknown.exposure_quantity), (500, 400))
         self.assertIsNone(unknown.admissible_quantity)
-        self.assertEqual(unknown.selection_status, 'ADMISSIBILIDADE_INDETERMINADA')
+        self.assertEqual(unknown.selection_status, 'ADMISSIBILITY_UNDETERMINED')
         result = core.by_capital(fixture(), margin_quantity_limit=400, selected_quantity=500,
                                  goal=D('25'), **inputs)
         self.assertEqual((result.admissible_quantity, result.selected_quantity), (400, 500))
-        self.assertEqual(result.selection_status, 'QUANTIDADE_SELECIONADA_EXCEDENTE')
+        self.assertEqual(result.selection_status, 'SELECTED_QUANTITY_EXCESS')
         self.assertEqual(result.calculation.N, D('17.198000'))
         self.assertIsNone(result.calculation.L)
         self.assertIsNone(result.required_quantity)
-        self.assertEqual(result.objective_status, 'INDETERMINADO')
-        self.assertEqual(result.objective_reason, 'CONFIGURACAO_PENDENTE:PROVISAO')
+        self.assertEqual(result.objective_status, 'UNDETERMINED')
+        self.assertEqual(result.objective_reason, 'PENDING_CONFIGURATION:PROVISION')
 
     def test_zero_capacity_and_invalid_limits(self):
         inputs = dict(exposure_budget=D('4000'), liquidity_quantity_limit=0,
                       adverse_exit=D('9.95'), trade_budget=D('30'), daily_budget=D('30'))
         result = core.by_capital(fixture(), margin_quantity_limit=400, **inputs)
         self.assertEqual((result.status, result.admissible_quantity, result.calculation),
-                         ('CALCULADO', 0, None))
+                         ('CALCULATED', 0, None))
         for bad in (True, -1, 400.0, D('400')):
             with self.subTest(bad=bad), self.assertRaises(core.CalculationError):
                 core.by_capital(fixture(), margin_quantity_limit=bad, **inputs)

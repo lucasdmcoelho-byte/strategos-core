@@ -36,11 +36,11 @@ def _money(value, name, *, optional=False, signed=False):
 
 
 def _label(value, name):
-    _require(type(value) is str and bool(value.strip()) and len(value) <= 200, 'ENTRADA_INVALIDA', name)
+    _require(type(value) is str and bool(value.strip()) and len(value) <= 200, 'INVALID_INPUT', name)
 
 
 def _instant(value, name):
-    _require(isinstance(value, datetime) and value.utcoffset() is not None, 'HORARIO_INVALIDO', name)
+    _require(isinstance(value, datetime) and value.utcoffset() is not None, 'INVALID_TIMESTAMP', name)
 
 
 def _utc(value):
@@ -50,12 +50,12 @@ def _utc(value):
 def _clock_identity(clock):
     if isinstance(clock, ZoneInfo):
         return ('iana', clock.key)
-    return ('fixo', clock.utcoffset(None))
+    return ('fixed', clock.utcoffset(None))
 
 
 def _unique(items, attr):
     keys = [getattr(item, attr) for item in items]
-    _require(len(keys) == len(set(keys)), 'IDENTIDADE_DUPLICADA', attr)
+    _require(len(keys) == len(set(keys)), 'DUPLICATE_IDENTITY', attr)
 
 
 def _sum_known(values):
@@ -66,16 +66,37 @@ def _sum_known(values):
 
 
 class Verification(Enum):
-    VALID = 'VALIDO'
-    CONDITIONAL = 'CONDICIONAL'
-    STALE = 'DESATUALIZADO'
-    UNKNOWN = 'DESCONHECIDO'
-    CONFLICTING = 'CONFLITANTE'
+    VALID = 'VALID'
+    CONDITIONAL = 'CONDITIONAL'
+    STALE = 'STALE'
+    UNKNOWN = 'UNKNOWN'
+    CONFLICTING = 'CONFLICTING'
+
+
+class RiskDataState(Enum):
+    """Explicit state of the risk evidence used to authorize a commitment."""
+
+    VALID = 'valid'
+    EXPIRED = 'expired'
+    MISSING = 'missing'
+
+
+def risk_data_state(evidence, at, amount=...):
+    if evidence is None:
+        return RiskDataState.MISSING
+    status = evidence.status_at(at)
+    if status is Verification.STALE:
+        return RiskDataState.EXPIRED
+    if status is not Verification.VALID:
+        return RiskDataState.MISSING
+    if amount is not ... and amount is None:
+        return RiskDataState.MISSING
+    return RiskDataState.VALID
 
 
 class MarginBasis(Enum):
-    GROSS = 'BRUTA'
-    NET = 'LIQUIDA'
+    GROSS = 'GROSS'
+    NET = 'NET'
 
 
 @dataclass(frozen=True)
@@ -94,11 +115,11 @@ class Evidence:
             _label(getattr(self, name), name)
         _instant(self.observed_at, 'observed_at')
         _instant(self.recorded_at, 'recorded_at')
-        _require(_utc(self.observed_at) <= _utc(self.recorded_at), 'HORARIO_INVALIDO', 'recorded_at')
+        _require(_utc(self.observed_at) <= _utc(self.recorded_at), 'INVALID_TIMESTAMP', 'recorded_at')
         if self.valid_until is not None:
             _instant(self.valid_until, 'valid_until')
-            _require(_utc(self.observed_at) < _utc(self.valid_until), 'HORARIO_INVALIDO', 'valid_until')
-        _require(isinstance(self.verification, Verification), 'ENTRADA_INVALIDA', 'verification')
+            _require(_utc(self.observed_at) < _utc(self.valid_until), 'INVALID_TIMESTAMP', 'valid_until')
+        _require(isinstance(self.verification, Verification), 'INVALID_INPUT', 'verification')
 
     def status_at(self, at):
         _instant(at, 'at')
@@ -119,7 +140,7 @@ class MoneyObservation:
     amount: Decimal | None
 
     def __post_init__(self):
-        _require(isinstance(self.evidence, Evidence), 'ENTRADA_INVALIDA', 'evidence')
+        _require(isinstance(self.evidence, Evidence), 'INVALID_INPUT', 'evidence')
         _money(self.amount, 'amount', optional=True)
 
     def status_at(self, at):
@@ -148,17 +169,17 @@ class MarginObservation:
     safety_covered: Decimal | None = None
 
     def __post_init__(self):
-        _require(isinstance(self.evidence, Evidence), 'ENTRADA_INVALIDA', 'evidence')
-        _require(isinstance(self.basis, MarginBasis), 'ENTRADA_INVALIDA', 'basis')
+        _require(isinstance(self.evidence, Evidence), 'INVALID_INPUT', 'evidence')
+        _require(isinstance(self.basis, MarginBasis), 'INVALID_INPUT', 'basis')
         _money(self.amount, 'amount', optional=True, signed=self.basis is MarginBasis.NET)
         _money(self.safety_covered, 'safety_covered', optional=True)
         if self.coverage is not None:
             _require(isinstance(self.coverage, tuple) and all(isinstance(item, Coverage) for item in self.coverage),
-                     'ENTRADA_INVALIDA', 'coverage')
+                     'INVALID_INPUT', 'coverage')
             _unique(self.coverage, 'commitment_id')
         if self.basis is MarginBasis.GROSS:
             _require(not self.coverage and self.safety_covered in (None, ZERO),
-                     'BASE_DE_MARGEM_INCOMPATIVEL', 'Margem bruta não admite deduções já cobertas.')
+                     'INCOMPATIBLE_MARGIN_BASIS', 'Gross margin does not admit already covered deductions.')
 
     def status_at(self, at):
         status = self.evidence.status_at(at)
@@ -182,13 +203,13 @@ class SessionConfig:
     def __post_init__(self):
         _label(self.id, 'id')
         _label(self.account_id, 'account_id')
-        _require(type(self.operational_day) is date, 'ENTRADA_INVALIDA', 'operational_day')
+        _require(type(self.operational_day) is date, 'INVALID_INPUT', 'operational_day')
         clock = self.account_timezone
         _require(clock is None or isinstance(clock, timezone)
-                 or (isinstance(clock, ZoneInfo) and bool(clock.key)), 'FUSO_CANONICO_INVALIDO',
-                 'Informe um fuso IANA identificado ou um deslocamento fixo explícito.')
+                 or (isinstance(clock, ZoneInfo) and bool(clock.key)), 'INVALID_CANONICAL_TIMEZONE',
+                 'Provide an identified IANA timezone or an explicit fixed offset.')
         _require(self.margin is None or isinstance(self.margin, MarginObservation),
-                 'ENTRADA_INVALIDA', 'margin')
+                 'INVALID_INPUT', 'margin')
         for name in ('safety', 'net_goal', 'daily_risk', 'trade_risk'):
             _money(getattr(self, name), name, optional=True)
 
@@ -200,7 +221,7 @@ class ConfirmedSession:
     closed_at: datetime | None = None
 
     def __post_init__(self):
-        _require(isinstance(self.config, SessionConfig), 'ENTRADA_INVALIDA', 'config')
+        _require(isinstance(self.config, SessionConfig), 'INVALID_INPUT', 'config')
         _instant(self.confirmed_at, 'confirmed_at')
         config = self.config
         required = {
@@ -209,17 +230,17 @@ class ConfirmedSession:
             'daily_risk': config.daily_risk, 'trade_risk': config.trade_risk,
         }
         missing = [key for key, value in required.items() if value is None]
-        _require(not missing, 'CONFIGURACAO_INCOMPLETA', ', '.join(missing))
+        _require(not missing, 'INCOMPLETE_CONFIGURATION', ', '.join(missing))
         clock = config.account_timezone
-        _require(clock is not None, 'FUSO_CANONICO_AUSENTE', config.account_id)
+        _require(clock is not None, 'MISSING_CANONICAL_TIMEZONE', config.account_id)
         opened = _utc(self.confirmed_at)
-        _require(config.operational_day == opened.astimezone(clock).date(), 'DIA_OPERACIONAL_DIVERGENTE',
-                 'A data operacional deve corresponder ao fuso canônico da conta.')
+        _require(config.operational_day == opened.astimezone(clock).date(), 'OPERATIONAL_DAY_MISMATCH',
+                 'The operational date must match the account canonical timezone.')
         _require(_utc(config.margin.evidence.recorded_at) <= opened,
-                 'HORARIO_INVALIDO', 'margin.recorded_at')
+                 'INVALID_TIMESTAMP', 'margin.recorded_at')
         if self.closed_at is not None:
             _instant(self.closed_at, 'closed_at')
-            _require(_utc(self.closed_at) >= opened, 'HORARIO_INVALIDO', 'closed_at')
+            _require(_utc(self.closed_at) >= opened, 'INVALID_TIMESTAMP', 'closed_at')
 
 
 @dataclass(frozen=True)
@@ -231,7 +252,7 @@ class SessionBook:
     def __post_init__(self):
         _require(isinstance(self.sessions, tuple)
                  and all(isinstance(item, ConfirmedSession) for item in self.sessions),
-                 'ENTRADA_INVALIDA', 'sessions')
+                 'INVALID_INPUT', 'sessions')
         ids = set()
         days = set()
         previous_by_account = {}
@@ -239,15 +260,15 @@ class SessionBook:
             config = session.config
             account = config.account_id
             day_key = (account, config.operational_day)
-            _require(config.id not in ids, 'IDENTIDADE_DUPLICADA', config.id)
-            _require(day_key not in days, 'DIA_JA_CONFIGURADO', account)
+            _require(config.id not in ids, 'DUPLICATE_IDENTITY', config.id)
+            _require(day_key not in days, 'DAY_ALREADY_CONFIGURED', account)
             previous = previous_by_account.get(account)
             if previous is not None:
                 _require(_clock_identity(previous.config.account_timezone) == _clock_identity(config.account_timezone),
-                         'FUSO_CANONICO_DIVERGENTE', account)
+                         'CANONICAL_TIMEZONE_MISMATCH', account)
                 _require(previous.closed_at is not None
                          and _utc(previous.closed_at) <= _utc(session.confirmed_at),
-                         'SESSOES_SOBREPOSTAS', account)
+                         'OVERLAPPING_SESSIONS', account)
             ids.add(config.id)
             days.add(day_key)
             previous_by_account[account] = session
@@ -255,24 +276,24 @@ class SessionBook:
     def confirm(self, config, *, now):
         session = ConfirmedSession(config, now)
         _require(not any(entry.config.id == config.id for entry in self.sessions),
-                 'IDENTIDADE_DUPLICADA', config.id)
+                 'DUPLICATE_IDENTITY', config.id)
         for previous in self.sessions:
             if previous.config.account_id != config.account_id:
                 continue
-            _require(previous.closed_at is not None, 'SESSAO_ATIVA', config.account_id)
+            _require(previous.closed_at is not None, 'SESSION_ACTIVE', config.account_id)
             _require(previous.config.operational_day != config.operational_day,
-                     'DIA_JA_CONFIGURADO', config.account_id)
-            _require(_utc(previous.closed_at) <= _utc(now), 'HORARIO_INVALIDO', config.account_id)
+                     'DAY_ALREADY_CONFIGURED', config.account_id)
+            _require(_utc(previous.closed_at) <= _utc(now), 'INVALID_TIMESTAMP', config.account_id)
         return SessionBook((*self.sessions, session)), session
 
     def close(self, identifier, *, now):
         _instant(now, 'now')
         for index, session in enumerate(self.sessions):
             if session.config.id == identifier:
-                _require(session.closed_at is None, 'SESSAO_ENCERRADA', identifier)
+                _require(session.closed_at is None, 'SESSION_CLOSED', identifier)
                 finished = replace(session, closed_at=now)
                 return SessionBook((*self.sessions[:index], finished, *self.sessions[index + 1:]))
-        raise TreasuryError('SESSAO_DESCONHECIDA', identifier)
+        raise TreasuryError('UNKNOWN_SESSION', identifier)
 
 
 @dataclass(frozen=True)
@@ -297,7 +318,7 @@ class Commitment:
         _label(self.id, 'id')
         _label(self.operation_id, 'operation_id')
         _require(isinstance(self.pending, Allocation) and isinstance(self.opened, Allocation),
-                 'ENTRADA_INVALIDA', 'Allocations')
+                 'INVALID_INPUT', 'Allocations')
 
 
 @dataclass(frozen=True)
@@ -420,9 +441,9 @@ def _margin(observation, safety, commitments, at):
     validity = observation.status_at(at)
     reasons = []
     if validity is not Verification.VALID:
-        reasons.append(f'MARGEM_{validity.value}')
+        reasons.append(f'MARGIN_{validity.value}')
     if total is None:
-        reasons.append('COMPROMISSOS_DE_MARGEM_DESCONHECIDOS')
+        reasons.append('UNKNOWN_MARGIN_COMMITMENTS')
 
     if observation.basis is MarginBasis.GROSS:
         covered = ZERO
@@ -435,7 +456,7 @@ def _margin(observation, safety, commitments, at):
         if covered_safety is not None:
             safety_to_deduct = max(ZERO, safety - covered_safety)
         if safety_to_deduct is None:
-            reasons.append('COBERTURA_DA_RESERVA_DE_SEGURANCA_DESCONHECIDA')
+            reasons.append('UNKNOWN_SAFETY_RESERVE_COVERAGE')
         covered = None
         uncovered = ZERO if total == ZERO else None
         if observation.coverage is not None:
@@ -445,7 +466,7 @@ def _margin(observation, safety, commitments, at):
                 uncovered = sum((max(ZERO, item.pending.margin + item.opened.margin - by_id.get(item.id, ZERO))
                                  for item in commitments), ZERO)
         elif total != ZERO:
-            reasons.append('COBERTURA_DE_MARGEM_DESCONHECIDA')
+            reasons.append('UNKNOWN_MARGIN_COVERAGE')
 
     remaining = None if reasons else observation.amount - safety_to_deduct - uncovered
     usable, deficit = _split(remaining)
@@ -474,30 +495,30 @@ def project(session, *, version, at, commitments, consumed_losses, equity,
     A tuple means the caller supplied the group; an empty tuple declares no items.
     None leaves the group unknown. This function never authorizes a commitment.
     """
-    _require(isinstance(session, ConfirmedSession), 'ENTRADA_INVALIDA', 'session')
-    _require(type(version) is int and version > 0, 'ENTRADA_INVALIDA', 'version')
+    _require(isinstance(session, ConfirmedSession), 'INVALID_INPUT', 'session')
+    _require(type(version) is int and version > 0, 'INVALID_INPUT', 'version')
     _instant(at, 'at')
-    _require(_utc(at) >= _utc(session.confirmed_at), 'SNAPSHOT_ANTERIOR_A_SESSAO', 'at')
-    _require(margin is None or isinstance(margin, MarginObservation), 'ENTRADA_INVALIDA', 'margin')
-    _require(equity is None or isinstance(equity, MoneyObservation), 'ENTRADA_INVALIDA', 'equity')
+    _require(_utc(at) >= _utc(session.confirmed_at), 'SNAPSHOT_BEFORE_SESSION', 'at')
+    _require(margin is None or isinstance(margin, MarginObservation), 'INVALID_INPUT', 'margin')
+    _require(equity is None or isinstance(equity, MoneyObservation), 'INVALID_INPUT', 'equity')
     if operation_id is not None:
         _label(operation_id, 'operation_id')
     for name, group, kind in (('commitments', commitments, Commitment),
                               ('consumed_losses', consumed_losses, ConsumedLoss)):
         if group is not None:
             _require(isinstance(group, tuple) and all(isinstance(item, kind) for item in group),
-                     'ENTRADA_INVALIDA', name)
+                     'INVALID_INPUT', name)
             _unique(group, 'id')
-    _require(isinstance(material_pending, tuple), 'ENTRADA_INVALIDA', 'material_pending')
+    _require(isinstance(material_pending, tuple), 'INVALID_INPUT', 'material_pending')
     for identifier in material_pending:
         _label(identifier, 'material_pending')
 
     reasons = []
     closed = session.closed_at is not None and _utc(session.closed_at) <= _utc(at)
     if closed:
-        reasons.append('SESSAO_ENCERRADA')
+        reasons.append('SESSION_CLOSED')
     if material_pending:
-        reasons.append('PENDENCIA_MATERIAL')
+        reasons.append('MATERIAL_PENDING')
 
     config = session.config
     observation = config.margin if margin is None else margin
@@ -507,11 +528,11 @@ def project(session, *, version, at, commitments, consumed_losses, equity,
         exposure = _exposure(equity, commitments, at)
     reasons.extend(margin_reasons)
     if risk.free is None:
-        reasons.append('RISCO_DESCONHECIDO')
+        reasons.append('UNKNOWN_RISK')
     if exposure.validity is not Verification.VALID:
-        reasons.append(f'PATRIMONIO_{exposure.validity.value}')
+        reasons.append(f'EQUITY_{exposure.validity.value}')
     if exposure.opened is None or exposure.pending is None:
-        reasons.append('EXPOSICAO_COMPROMETIDA_DESCONHECIDA')
-    reasons.append('RESTRICOES_EXTERNAS_NAO_AVALIADAS')
+        reasons.append('UNKNOWN_COMMITTED_EXPOSURE')
+    reasons.append('EXTERNAL_CONSTRAINTS_NOT_EVALUATED')
     return TreasurySnapshot(session, version, at, commitments, material_pending, risk, margin_result,
-                            exposure, 'ADMISSIBILIDADE_INDETERMINADA', tuple(reasons))
+                            exposure, 'ADMISSIBILITY_UNDETERMINED', tuple(reasons))

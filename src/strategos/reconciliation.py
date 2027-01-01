@@ -11,27 +11,27 @@ from .treasury import ConsumedLoss, TreasuryError, ZERO, _instant, _label, _mone
 
 
 class MovementKind(Enum):
-    ENTRY = 'ENTRADA'
-    REDUCTION = 'REDUCAO'
+    ENTRY = 'ENTRY'
+    REDUCTION = 'REDUCTION'
 
 
 class ResultBase(Enum):
-    GROSS = 'bruto'
-    NET = 'apos_custos'
+    GROSS = 'gross'
+    NET = 'after_costs'
 
 
 def _quantity(value):
-    _require(type(value) is int and 0 < value <= 10**12, 'QUANTIDADE_INVALIDA', 'quantity')
+    _require(type(value) is int and 0 < value <= 10**12, 'INVALID_QUANTITY', 'quantity')
 
 
 def _cents(value, name, *, signed=False):
     _money(value, name, signed=signed)
-    _require((Fraction(value) * 100).denominator == 1, 'PRECISAO_CONTABIL_INVALIDA', name)
+    _require((Fraction(value) * 100).denominator == 1, 'INVALID_ACCOUNTING_PRECISION', name)
 
 
 def round_cents(value: Fraction) -> Decimal:
     """ROUND_HALF_UP, deciding the tie on the exact rational value."""
-    _require(type(value) is Fraction, 'ENTRADA_INVALIDA', 'round_cents exige razão exata.')
+    _require(type(value) is Fraction, 'INVALID_INPUT', 'round_cents requires an exact ratio.')
     units = value * 100
     quotient, remainder = divmod(abs(units.numerator), units.denominator)
     rounded = quotient + int(2 * remainder >= units.denominator)
@@ -55,7 +55,7 @@ class Stamp:
     applied_at: datetime
 
     def __post_init__(self):
-        _require(type(self.competence) is date, 'ENTRADA_INVALIDA', 'competence')
+        _require(type(self.competence) is date, 'INVALID_INPUT', 'competence')
         clock = [self.fact_at, self.discovered_at]
         if self.reconciled_at is not None:
             clock.append(self.reconciled_at)
@@ -63,7 +63,7 @@ class Stamp:
         for instant in clock:
             _instant(instant, 'stamp')
         times = [_utc(instant) for instant in clock]
-        _require(times == sorted(times), 'HORARIO_INVALIDO', 'Sequência do fato à aplicação.')
+        _require(times == sorted(times), 'INVALID_TIMESTAMP', 'Sequence from fact to application.')
 
 
 @dataclass(frozen=True)
@@ -76,13 +76,13 @@ class PositionKey:
     def __post_init__(self):
         for value in (self.account, self.position, self.operation):
             _label(value, 'position key')
-        _require(type(self.side) is int and self.side in (-1, 1), 'ENTRADA_INVALIDA', 'side')
+        _require(type(self.side) is int and self.side in (-1, 1), 'INVALID_INPUT', 'side')
 
 
 def _validate_record(record):
     _label(record.id, 'id')
     _require(isinstance(record.key, PositionKey) and isinstance(record.stamp, Stamp),
-             'ENTRADA_INVALIDA', 'key, stamp')
+             'INVALID_INPUT', 'key, stamp')
     if record.supersedes is not None:
         _label(record.supersedes, 'supersedes')
 
@@ -105,17 +105,17 @@ class Movement:
     def __post_init__(self):
         _validate_record(self)
         _label(self.economic_id, 'economic_id')
-        _require(isinstance(self.kind, MovementKind), 'ENTRADA_INVALIDA', 'kind')
+        _require(isinstance(self.kind, MovementKind), 'INVALID_INPUT', 'kind')
         _quantity(self.quantity)
         _money(self.price, 'price', optional=True)
-        _require(self.price is None or self.price > ZERO, 'ENTRADA_INVALIDA', 'price')
+        _require(self.price is None or self.price > ZERO, 'INVALID_INPUT', 'price')
         _require(type(self.costs_complete) is bool and type(self.compatible) is bool
-                 and (self.eligible is None or type(self.eligible) is bool), 'ENTRADA_INVALIDA', 'flags')
-        _require(type(self.fragments) is tuple, 'ENTRADA_INVALIDA', 'fragments')
+                 and (self.eligible is None or type(self.eligible) is bool), 'INVALID_INPUT', 'flags')
+        _require(type(self.fragments) is tuple, 'INVALID_INPUT', 'fragments')
         for part in self.fragments:
             _quantity(part)
         _require(not self.fragments or sum(self.fragments) == self.quantity,
-                 'QUANTIDADE_INVALIDA', 'A soma dos fragmentos deve coincidir com a realização.')
+                 'INVALID_QUANTITY', 'Fragment sum must match the realized quantity.')
 
 
 @dataclass(frozen=True)
@@ -129,9 +129,9 @@ class CostComponent:
         _label(self.source, 'source')
         amount = self.amount
         _require(type(amount) is Decimal and amount.is_finite() and amount >= ZERO,
-                 'ENTRADA_INVALIDA', 'cost component')
+                 'INVALID_INPUT', 'cost component')
         _require(-60 <= amount.as_tuple().exponent <= 12 and amount.adjusted() <= 17,
-                 'FORA_DO_DOMINIO_CALCULAVEL', 'cost component')
+                 'OUTSIDE_CALCULABLE_DOMAIN', 'cost component')
 
 
 @dataclass(frozen=True)
@@ -154,12 +154,12 @@ class Charge:
         if self.components is not None:
             _require(type(self.components) is tuple
                      and all(isinstance(item, CostComponent) for item in self.components),
-                     'ENTRADA_INVALIDA', 'components')
+                     'INVALID_INPUT', 'components')
             keys = {(item.source, item.id) for item in self.components}
-            _require(len(keys) == len(self.components), 'COMPONENTE_DE_ORIGEM_DUPLICADO', self.id)
+            _require(len(keys) == len(self.components), 'DUPLICATE_SOURCE_COMPONENT', self.id)
         if self.confirmed_amount is not None:
             _cents(self.confirmed_amount, 'confirmed_amount')
-            _require(self.stamp.reconciled_at is not None, 'CUSTO_SEM_CONCILIACAO', self.id)
+            _require(self.stamp.reconciled_at is not None, 'COST_WITHOUT_RECONCILIATION', self.id)
 
 
 @dataclass(frozen=True)
@@ -180,7 +180,7 @@ class Report:
             _label(self.reduction_id, 'reduction_id')
         _quantity(self.quantity)
         _cents(self.amount, 'amount', signed=True)
-        _require(isinstance(self.base, ResultBase), 'ENTRADA_INVALIDA', 'base')
+        _require(isinstance(self.base, ResultBase), 'INVALID_INPUT', 'base')
         _label(self.source, 'source')
 
 
@@ -221,14 +221,14 @@ def _check_revision(record, prior):
     _require(type(record) is type(prior) and record.key == prior.key
              and record.stamp.competence == prior.stamp.competence
              and _utc(record.stamp.applied_at) >= _utc(prior.stamp.applied_at),
-             'CORRECAO_INCOERENTE', record.id)
+             'INCOHERENT_CORRECTION', record.id)
     identity = _economic_id(prior)
-    _require(identity is None or identity == _economic_id(record), 'CORRECAO_INCOERENTE', record.id)
+    _require(identity is None or identity == _economic_id(record), 'INCOHERENT_CORRECTION', record.id)
     if isinstance(record, Movement):
-        _require(record.kind is prior.kind, 'CORRECAO_INCOERENTE', record.id)
+        _require(record.kind is prior.kind, 'INCOHERENT_CORRECTION', record.id)
     if isinstance(record, Charge):
         _require(prior.movement_id is None or prior.movement_id == record.movement_id,
-                 'CORRECAO_INCOERENTE', record.id)
+                 'INCOHERENT_CORRECTION', record.id)
 
 
 def _effective(history):
@@ -237,13 +237,13 @@ def _effective(history):
     components = set()
     seen = set()
     for index, record in enumerate(history):
-        _require(isinstance(record, (Movement, Charge, Report)), 'ENTRADA_INVALIDA', 'record')
+        _require(isinstance(record, (Movement, Charge, Report)), 'INVALID_INPUT', 'record')
         key = (record.key.account, record.id)
-        _require(key not in seen, 'IDENTIDADE_DUPLICADA', record.id)
+        _require(key not in seen, 'DUPLICATE_IDENTITY', record.id)
         seen.add(key)
         if record.supersedes is not None:
             prior_key = (record.key.account, record.supersedes)
-            _require(prior_key in active, 'CORRECAO_SEM_ANTECEDENTE_VIGENTE', record.id)
+            _require(prior_key in active, 'CORRECTION_WITHOUT_CURRENT_PREDECESSOR', record.id)
             index, prior = active.pop(prior_key)
             _check_revision(record, prior)
             identities.discard((prior.key.account, type(prior), _economic_id(prior)))
@@ -251,10 +251,10 @@ def _effective(history):
         economic = _economic_id(record)
         if economic is not None:
             identity = (record.key.account, type(record), economic)
-            _require(identity not in identities, 'IDENTIDADE_ECONOMICA_DUPLICADA', economic)
+            _require(identity not in identities, 'DUPLICATE_ECONOMIC_IDENTITY', economic)
             identities.add(identity)
         sourced = _source_components(record)
-        _require(not (sourced & components), 'COMPONENTE_DE_ORIGEM_DUPLICADO', record.id)
+        _require(not (sourced & components), 'DUPLICATE_SOURCE_COMPONENT', record.id)
         components |= sourced
         active[key] = (index, record)
     return tuple(record for index, record in sorted(
@@ -329,13 +329,13 @@ class Reconciliation:
 
     def adjustments_since(self, previous):
         _require(self.account == previous.account and _utc(self.as_of) >= _utc(previous.as_of),
-                 'SNAPSHOTS_INCOMPATIVEIS', self.account)
+                 'INCOMPATIBLE_SNAPSHOTS', self.account)
         cutoff = _utc(previous.as_of)
         at_cutoff = tuple(item for item in self.history if _utc(item.stamp.applied_at) <= cutoff)
         _require(at_cutoff == previous.history
                  and self.history[:len(previous.history)] == previous.history
                  and (bool(previous.history) or not self.history),
-                 'HISTORICO_SEM_CONTINUIDADE', self.account)
+                 'HISTORY_WITHOUT_CONTINUITY', self.account)
         before = {item.economic_id: item for item in previous.outcomes}
         after = {item.economic_id: item for item in self.outcomes}
         ids = {item.id for item in previous.history}
@@ -406,11 +406,11 @@ def _outcome(event, position, fee, complete, reported, incompatibility):
     booked = ZERO
     applied = 0
     reasons = []
-    status = 'INCOMPATIVEL'
+    status = 'INCOMPATIBLE'
     if incompatibility:
         reasons.append(incompatibility)
     else:
-        status = 'PENDENTE'
+        status = 'PENDING'
         applied = event.quantity
         if position.average is not None and exit_price is not None:
             gross = round_cents(applied * event.key.side * (Fraction(exit_price) - position.average))
@@ -425,35 +425,35 @@ def _outcome(event, position, fee, complete, reported, incompatibility):
         if reported is not None:
             if (reported.key != event.key or reported.quantity != applied
                     or reported.stamp.competence != event.stamp.competence):
-                reasons.append('RESULTADO_INFORMADO_INCOMPATIVEL')
+                reasons.append('REPORTED_RESULT_INCOMPATIBLE')
             elif reported.stamp.reconciled_at is None:
-                reasons.append('RESULTADO_INFORMADO_PENDENTE')
+                reasons.append('REPORTED_RESULT_PENDING')
             elif reported.base is ResultBase.NET:
                 exceeds_known_maximum = gross is not None and reported.amount > gross - booked - fee
                 if exceeds_known_maximum or (calculated is not None and calculated != reported.amount):
-                    reasons.append('RESULTADO_INFORMADO_DIVERGENTE')
+                    reasons.append('REPORTED_RESULT_DIVERGENT')
                 else:
                     recognized = reported.amount
             else:
                 if gross is not None and gross != reported.amount:
-                    reasons.append('RESULTADO_INFORMADO_DIVERGENTE')
+                    reasons.append('REPORTED_RESULT_DIVERGENT')
                 elif entry_cost is not None and exit_cost is not None:
                     recognized = reported.amount - entry_cost - exit_cost
         else:
             recognized = calculated
         if not position.entries_reconciled:
-            reasons.append('ENTRADA_NAO_CONCILIADA')
+            reasons.append('UNRECONCILED_ENTRY')
             recognized = None
         if event.stamp.reconciled_at is None:
-            reasons.append('REDUCAO_NAO_CONCILIADA')
+            reasons.append('UNRECONCILED_REDUCTION')
             recognized = None
         if recognized is None and not reasons:
-            reasons.append('RESULTADO_INDETERMINADO')
+            reasons.append('UNDETERMINED_RESULT')
         if recognized is not None:
-            status = 'CONCILIADO'
-        elif any(reason in {'RESULTADO_INFORMADO_INCOMPATIVEL', 'RESULTADO_INFORMADO_DIVERGENTE'}
+            status = 'RECONCILED'
+        elif any(reason in {'REPORTED_RESULT_INCOMPATIBLE', 'REPORTED_RESULT_DIVERGENT'}
                  for reason in reasons):
-            status = 'INCOMPATIVEL'
+            status = 'INCOMPATIBLE'
     return Outcome(event.economic_id, event.key, event.stamp.competence, event.quantity, applied, exit_price,
                    gross, entry_cost, exit_cost, booked, fee if applied else ZERO, calculated, reported,
                    recognized, status, event.eligible, tuple(reasons))
@@ -501,9 +501,9 @@ def _project(account, as_of, history, effective):
         complete = event.costs_complete and all(value is not None for value in parts)
         position = openings.get(event.key.position)
         if not event.compatible:
-            issue = 'FATO_INCOMPATIVEL'
+            issue = 'INCOMPATIBLE_FACT'
         elif position is not None and position.key != event.key:
-            issue = 'VINCULO_DE_POSICAO_INCOMPATIVEL'
+            issue = 'INCOMPATIBLE_POSITION_LINK'
         else:
             issue = None
         if event.kind is MovementKind.ENTRY:
@@ -519,7 +519,7 @@ def _project(account, as_of, history, effective):
                 pending.append(event.id)
         else:
             if issue is None and (position is None or event.quantity > position.quantity):
-                issue = 'REDUCAO_ACIMA_DA_POSICAO'
+                issue = 'REDUCTION_ABOVE_POSITION'
             row = _outcome(event, position, fee, complete, reports.get(event.economic_id), issue)
             outcomes.append(row)
             if issue:
@@ -539,17 +539,17 @@ class Journal:
     records: tuple[Movement | Charge | Report, ...] = ()
 
     def __post_init__(self):
-        _require(type(self.records) is tuple, 'ENTRADA_INVALIDA', 'records')
+        _require(type(self.records) is tuple, 'INVALID_INPUT', 'records')
         _effective(self.records)
 
     def append(self, *records):
         previous = {(item.key.account, item.id): item for item in self.records}
         additional = []
         for record in records:
-            _require(isinstance(record, (Movement, Charge, Report)), 'ENTRADA_INVALIDA', 'record')
+            _require(isinstance(record, (Movement, Charge, Report)), 'INVALID_INPUT', 'record')
             key = (record.key.account, record.id)
             if key in previous:
-                _require(record == previous[key], 'CONFLITO_DE_EVENTO', record.id)
+                _require(record == previous[key], 'EVENT_CONFLICT', record.id)
                 continue
             previous[key] = record
             additional.append(record)

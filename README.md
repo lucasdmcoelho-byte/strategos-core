@@ -12,9 +12,9 @@ This repository is the **deterministic core** of STRATEGOS, extracted for review
 
 ## Demo
 
-[![Prévia animada da demo do STRATEGOS — clique para assistir ao vídeo completo](docs/demo.gif)](https://github.com/lucasdmcoelho-byte/strategos-core/raw/main/docs/demo.mp4)
+[![Animated preview of the STRATEGOS demo — click to watch the full video](docs/demo.gif)](https://github.com/lucasdmcoelho-byte/strategos-core/raw/main/docs/demo.mp4)
 
-A demonstração mostra o STRATEGOS conferindo limites de risco, validando planos e registrando decisões; os dados são sintéticos e o sistema não envia ordens.
+The demo shows STRATEGOS checking risk limits, validating plans, and recording decisions. The data is synthetic, and the system does not send orders.
 
 ## Why it exists
 
@@ -34,7 +34,7 @@ flowchart LR
     B -->|preview, then human authorization| C[Operations journal<br/>operations.py / radar.py]
     C --> D[Deterministic math core<br/>Decimal, finite checks<br/>__init__.py]
     C --> E[Treasury<br/>exposure, margin, commitments<br/>treasury*.py]
-    E --> F[Planning<br/>Matriz de Possibilidades<br/>Meta Restante<br/>Distribuição]
+    E --> F[Planning<br/>possibility matrix<br/>remaining goal<br/>distribution]
     C --> G[(SQLite<br/>BEGIN IMMEDIATE<br/>versioning, backups)]
     E --> G
     H[Reconciliation<br/>costs, results, tax provision] --> G
@@ -46,9 +46,9 @@ flowchart LR
 
 - **Exact decimal math.** All money values are `decimal.Decimal`. Floats, `NaN` and infinities are rejected at the boundary. Prices must sit on the instrument's tick grid and quantities on its lot grid.
 - **Five calculation modes.** By quantity, by objective (quantity needed to reach a net goal), by displacement, by risk, and by capital (required vs. admissible vs. selected quantity).
-- **Structured-message validation.** Messages follow a JSON schema. The same message sent twice is recognized as already applied (idempotent). A revision based on an outdated version is rejected (`STALE_REVISION`). The same id with different content is a conflict (`CONFLITO_DE_EVENTO`). A batch that fails is rolled back whole.
+- **Structured-message validation.** Messages follow a JSON schema with English keys. Portuguese keys from the previous edition are still accepted and deprecated. The same message sent twice is recognized as already applied (idempotent). A revision based on an outdated version is rejected (`STALE_REVISION`). The same id with different content is a conflict (`EVENT_CONFLICT`). A batch that fails is rolled back whole.
 - **Treasury.** Exposure, margin, commitments and consumed losses, with evidence that carries source, time and validity. Missing or expired evidence blocks new commitments instead of assuming a value.
-- **Planning.** *Matriz de Possibilidades* (ideal, conservative and adverse projections per scenario), *Meta Restante* (remaining daily goal) and *Distribuição de Objetivos* (equal split of the goal across eligible assets, remainder in cents).
+- **Planning.** Possibility matrix (ideal, conservative and adverse projections per scenario), remaining daily goal, and an equal split of the goal across eligible assets, with the remainder in cents.
 - **Reconciliation.** Recorded movements, charges and reported results, with proportional cost allocation and cent rounding. A reported net result that contradicts known gross and costs stays pending instead of being accepted.
 - **SQLite persistence.** Writes run inside `BEGIN IMMEDIATE` transactions with version checks, so concurrent writers cannot both take the last available slot. History is replayed from the journal, checkpoints detect tampering, and backups are verified with `quick_check` and `foreign_key_check`.
 
@@ -91,11 +91,13 @@ src/strategos/
   reconciliation.py        movements, charges, reported results
   tax_provision.py         managerial tax provision
   tariff_profile.py        documented fee estimates
-  battle_trail.py, geometry_protocol.py, participation.py, desktop_adapter.py, prova_interativa.py
+  battle_trail.py, geometry_protocol.py, participation.py, desktop_adapter.py, interactive_proof.py
                            supporting modules kept because the core depends on them
-tests/                     original unit tests and synthetic message fixtures
+  wire.py                  English wire format and deprecated Portuguese-key compatibility
+tests/                     unit tests and synthetic message fixtures
 examples/demo.py           runnable demo
 DECISIONS.md               design decisions and fixes
+CHANGELOG.md               version history
 ```
 
 ## Project status
@@ -104,7 +106,7 @@ DECISIONS.md               design decisions and fixes
 - **Not a trading system.** It does not connect to a broker, send orders or generate buy/sell signals.
 - **No profitability claims.** Nothing in this repository demonstrates or claims a financial edge. Passing tests show that the code behaves as specified, not that any strategy makes money.
 - **Not approved for real capital.** The original project records real-capital use as not homologated.
-- **Extracted edition.** Interface, broker integrations and strategy research were left out on purpose. Some identifiers and messages are in Portuguese, as in the original code.
+- **Extracted edition.** Interface, broker integrations and strategy research were left out on purpose. Code, error codes, and the canonical message schema are in English.
 
 See [DECISIONS.md](DECISIONS.md) for the reasoning behind the main choices.
 

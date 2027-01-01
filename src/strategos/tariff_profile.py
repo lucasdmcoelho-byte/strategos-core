@@ -9,7 +9,7 @@ from .treasury import Evidence
 D = Decimal
 CENT = D('.01')
 MICRO = D('.000001')
-PRODUCTS = ('acao', 'etf')
+PRODUCTS = ('share', 'etf')
 
 
 @dataclass(frozen=True)
@@ -21,14 +21,14 @@ class Profile:
 
 
 PROFILE = Profile('genial-b3-1.0.0', date(2026, 9, 1), date(2026, 6, 1), date(2026, 12, 10))
-PROFILE_LABEL = 'Genial/B3 1.0.0 — condições da conta pendentes'
-DOCUMENTED = 'ESTIMATIVA_DOCUMENTAL'
-ACCOUNT = 'HOMOLOGADO_CONTA'
-UNKNOWN = 'INDETERMINADO'
+PROFILE_LABEL = 'Genial/B3 1.0.0 — account conditions pending'
+DOCUMENTED = 'DOCUMENTED_ESTIMATE'
+ACCOUNT = 'ACCOUNT_APPROVED'
+UNKNOWN = 'UNDETERMINED'
 REFERENCE_PRODUCTS = dict.fromkeys(
     ('VALE3', 'PETR4', 'MGLU3', 'RENT3', 'B3SA3', 'HAPV3', 'MOVI3', 'ABEV3', 'WEGE3',
      'CYRE3', 'ITUB4', 'BBDC4', 'BBAS3', 'PRIO3', 'AXIA3', 'SBSP3', 'EMBJ3', 'LREN3'),
-    'acao',
+    'share',
 ) | dict.fromkeys(('BOVA11', 'SMAL11'), 'etf') | {'BPAC11': 'unit'}
 
 
@@ -48,9 +48,9 @@ class AccountTariff:
         if (type(self.evidence) is not Evidence or not self.asset.strip()
                 or type(self.direction) is not int or self.direction not in (-1, 1)
                 or self.product not in PRODUCTS or type(self.month) is not date or self.month.day != 1):
-            raise ValueError('Informe a fonte, ativo, lado, produto e competência da tarifa.')
+            raise ValueError('Provide the tariff source, asset, side, product, and competence.')
         if self.asset.startswith(('WIN', 'WDO')) or REFERENCE_PRODUCTS.get(self.asset, self.product) != self.product:
-            raise ValueError('Produto incompatível com a tarifação à vista do perfil.')
+            raise ValueError('Product incompatible with the profile cash-market tariff.')
         for name in ('adtv', 'brokerage_cycle', 'brokerage_taxes_cycle', 'exceptional_cycle'):
             value = getattr(self, name)
             if value is not None:
@@ -88,16 +88,16 @@ TIERS = (
 
 def nonnegative(value):
     number = D(value) if isinstance(value, str) else value
-    _decimal(number, 'valor tarifário')
+    _decimal(number, 'tariff value')
     if number < 0:
-        raise ValueError('Informe um valor maior ou igual a zero.')
+        raise ValueError('Provide a value greater than or equal to zero.')
     return number
 
 
 def monthly_adtv(eligible_volume, trading_days):
     """Volume eligible across brokers and accounts in the B3 reference window."""
     if type(trading_days) is not int or trading_days <= 0:
-        raise ValueError('Informe a quantidade de pregões da janela B3.')
+        raise ValueError('Provide the number of B3 window trading days.')
     with localcontext(CONTEXT):
         return nonnegative(eligible_volume) / trading_days
 
@@ -180,9 +180,9 @@ def estimate(day, allocations, *, adtv=None, first_tier=False, broker=None, exce
     matched groups. For invoice reconciliation provide the complete applicable day.
     """
     if type(day) is not date or day < PROFILE.b3_since:
-        raise ValueError('Data fora da vigência inicial da metodologia B3 V5.0.')
+        raise ValueError('Date outside the initial validity of the B3 V5.0 methodology.')
     if first_tier and adtv is not None:
-        raise ValueError('Escolha ADTV ou estimativa pela primeira faixa.')
+        raise ValueError('Choose ADTV or a first-tier estimate.')
     with localcontext(CONTEXT):
         return _estimate(day, allocations, adtv, first_tier, broker, exceptional)
 
@@ -196,10 +196,10 @@ def _estimate(day, allocations, adtv, first_tier, broker, exceptional):
     gross = D(0)
     for leg in allocations:
         price = nonnegative(leg.price)
-        if (not leg.instrument.strip() or leg.product not in PRODUCTS or leg.side not in ('compra', 'venda')
+        if (not leg.instrument.strip() or leg.product not in PRODUCTS or leg.side not in ('buy', 'sell')
                 or leg.phase not in ('regular', 'abertura', 'fechamento') or price == 0
                 or type(leg.quantity) is not int or leg.quantity <= 0):
-            raise ValueError('Informe uma alocação à vista de ações ou ETF, com lado, quantidade e preço válidos.')
+            raise ValueError('Provide a cash equity or ETF allocation with a valid side, quantity, and price.')
         products.add(leg.product)
         queue = waiting[leg.instrument, leg.product]
         remaining = leg.quantity
@@ -209,14 +209,14 @@ def _estimate(day, allocations, adtv, first_tier, broker, exceptional):
             for allocation, matched_price in ((prior, prior_price), (leg, price)):
                 key = (allocation.instrument, allocation.product, allocation.side, allocation.phase)
                 volumes[key] += matched * matched_price
-            gross += matched * (price - prior_price) * (1 if prior.side == 'compra' else -1)
+            gross += matched * (price - prior_price) * (1 if prior.side == 'buy' else -1)
             if quantity > matched:
                 queue.appendleft((prior, quantity - matched, prior_price))
             remaining -= matched
         if remaining:
             queue.append((leg, remaining, price))
     if not products:
-        raise ValueError('Informe as alocações ou as duas pernas planejadas.')
+        raise ValueError('Provide the allocations or the two planned legs.')
     unmatched = sum(quantity for queue in waiting.values() for _, quantity, _ in queue)
     negotiation, ccp = None, None
     if adtv is not None or first_tier:

@@ -1,0 +1,597 @@
+{
+  "PLAN": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-plano",
+      "type": "PLAN",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:00:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "data": {
+        "asset": "SINT3",
+        "revision": 1,
+        "primary": "Hipótese compradora exclusivamente sintética.",
+        "rival": "A hipótese rival permanece inconclusiva.",
+        "scenarios": [
+          {
+            "id": "cenario-1",
+            "side": "buy",
+            "entry": {
+              "minimum": "9.90",
+              "maximum": "10.00",
+              "unit": "BRL/share"
+            },
+            "displacement_limit": "0.30",
+            "unit": "BRL/share",
+            "conditions": [
+              {
+                "id": "criterio-1",
+                "mode": "interpretive",
+                "description": "Avaliar a evidência sintética no contexto do plano.",
+                "required": true
+              }
+            ],
+            "combination": "ALL",
+            "state": "waiting"
+          }
+        ],
+        "valid_until": "2026-12-09T16:00:00-03:00",
+        "methodology_references": [
+          "referencia-sintetica"
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-plano",
+      "type": "PLAN",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:00:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "data": {
+        "asset": "SINT3",
+        "revision": 1,
+        "rival": "A hipótese rival permanece inconclusiva.",
+        "scenarios": [
+          {
+            "id": "cenario-1",
+            "side": "buy",
+            "entry": {
+              "minimum": "9.90",
+              "maximum": "10.00",
+              "unit": "BRL/share"
+            },
+            "displacement_limit": "0.30",
+            "unit": "BRL/share",
+            "conditions": [
+              {
+                "id": "criterio-1",
+                "mode": "interpretive",
+                "description": "Avaliar a evidência sintética no contexto do plano.",
+                "required": true
+              }
+            ],
+            "combination": "ALL",
+            "state": "waiting"
+          }
+        ],
+        "valid_until": "2026-12-09T16:00:00-03:00",
+        "methodology_references": [
+          "referencia-sintetica"
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "OBSERVATION": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-observacao",
+      "type": "OBSERVATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:20:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "items": [
+          {
+            "asset": "SINT3",
+            "field": "price",
+            "value": "9.95",
+            "unit": "BRL/share",
+            "observed_at": "2026-12-09T10:15:00-03:00",
+            "source": "fixture-sintetica",
+            "valid_until": "2026-12-09T12:00:00-03:00",
+            "evidence_id": null
+          }
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-observacao",
+      "type": "OBSERVATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:20:00-03:00",
+      "origin": "agente-simulado",
+      "data": {}
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "EVALUATION": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-avaliacao",
+      "type": "EVALUATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:35:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "scenario_id": "cenario-1",
+        "condition_id": "criterio-1",
+        "state": "inconclusive",
+        "observed_at": "2026-12-09T10:25:00-03:00",
+        "valid_until": "2026-12-09T12:00:00-03:00",
+        "justification": "Uma observação sintética não resolve a condição interpretativa.",
+        "snapshot_id": "snapshot-2",
+        "observation_ids": [
+          "msg-observacao"
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-avaliacao",
+      "type": "EVALUATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:35:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "scenario_id": "cenario-1",
+        "state": "inconclusive",
+        "observed_at": "2026-12-09T10:25:00-03:00",
+        "valid_until": "2026-12-09T12:00:00-03:00",
+        "justification": "Uma observação sintética não resolve a condição interpretativa.",
+        "snapshot_id": "snapshot-2",
+        "observation_ids": [
+          "msg-observacao"
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "REVISION": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-revisao",
+      "type": "REVISION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:40:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "reason": "Preservar a hipótese rival na nova revisão sintética.",
+        "primary": "Hipótese compradora sintética mantida sob condição.",
+        "valid_until": "2026-12-09T16:00:00-03:00"
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-revisao",
+      "type": "REVISION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:40:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "primary": "Hipótese compradora sintética mantida sob condição.",
+        "valid_until": "2026-12-09T16:00:00-03:00"
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "INVALIDATION": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-invalida",
+      "type": "INVALIDATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "reason": "Exemplo sintético.",
+        "valid_until": "2026-12-09T16:00:00-03:00"
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-invalida",
+      "type": "INVALIDATION",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "plan_id": "plano-1",
+      "base_revision": 1,
+      "data": {
+        "reason": "Exemplo sintético."
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "MEMORY": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-memoria",
+      "type": "MEMORY",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "conclusion": "Sem conclusão de mercado.",
+        "limitations": [
+          "Dados sintéticos."
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-memoria",
+      "type": "MEMORY",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "limitations": [
+          "Dados sintéticos."
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "INTENT": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-intencao",
+      "type": "INTENT",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "asset": "SINT3",
+        "side": "buy",
+        "quantity": 100,
+        "order_type": "limit",
+        "limit_price": "9.95",
+        "unit": "BRL/share"
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-intencao",
+      "type": "INTENT",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "asset": "SINT3",
+        "side": "buy",
+        "order_type": "limit",
+        "limit_price": "9.95",
+        "unit": "BRL/share"
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "ORDER": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-ordem",
+      "type": "ORDER",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "order_id": "ordem-sintetica",
+      "data": {
+        "action": "register",
+        "asset": "SINT3",
+        "side": "buy",
+        "quantity": 100,
+        "limit_price": "9.95",
+        "unit": "BRL/share",
+        "operator_declaration": "Declaração fictícia para testar a confirmação separada."
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-ordem",
+      "type": "ORDER",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "order_id": "ordem-sintetica",
+      "data": {
+        "action": "register",
+        "asset": "SINT3",
+        "side": "buy",
+        "quantity": 100,
+        "limit_price": "9.95",
+        "unit": "BRL/share"
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "FILL": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-fill",
+      "type": "FILL",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "order_id": "ordem-sintetica",
+      "data": {
+        "fill_id": "fill-sintetico",
+        "quantity": 100,
+        "price": "9.95",
+        "unit": "BRL/share",
+        "timestamp": "2026-12-09T10:29:00-03:00",
+        "costs": null,
+        "currency": "BRL"
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-fill",
+      "type": "FILL",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "order_id": "ordem-sintetica",
+      "data": {
+        "quantity": 100,
+        "price": "9.95",
+        "unit": "BRL/share",
+        "timestamp": "2026-12-09T10:29:00-03:00",
+        "costs": null,
+        "currency": "BRL"
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "CLOSE_PNL": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-encerramento",
+      "type": "CLOSE_PNL",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "position_id": "posicao-sintetica",
+      "data": {
+        "quantity": 100,
+        "pnl": "-1.00",
+        "base": "gross",
+        "timestamp": "2026-12-09T10:29:00-03:00",
+        "currency": "BRL"
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-encerramento",
+      "type": "CLOSE_PNL",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "position_id": "posicao-sintetica",
+      "data": {
+        "quantity": 100,
+        "pnl": "-1.00",
+        "timestamp": "2026-12-09T10:29:00-03:00",
+        "currency": "BRL"
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "QUERY": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-consulta",
+      "type": "QUERY",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "subject": "plano",
+        "filters": {
+          "asset": "SINT3"
+        }
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-consulta",
+      "type": "QUERY",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:30:00-03:00",
+      "origin": "agente-simulado",
+      "data": {
+        "filters": {
+          "asset": "SINT3"
+        }
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "STATE": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-estado",
+      "type": "STATE",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "version": 2,
+        "plans": [
+          {
+            "plan_id": "plano-1",
+            "asset": "SINT3",
+            "revision": 1,
+            "state": "active",
+            "message_id": "msg-plano",
+            "valid_until": "2026-12-09T16:00:00-03:00"
+          }
+        ],
+        "observations": [
+          {
+            "asset": "SINT3",
+            "field": "price",
+            "value": "9.95",
+            "unit": "BRL/share",
+            "observed_at": "2026-12-09T10:15:00-03:00",
+            "source": "fixture-sintetica",
+            "valid_until": "2026-12-09T12:00:00-03:00",
+            "evidence_id": null,
+            "message_id": "msg-observacao"
+          }
+        ],
+        "records": [
+          {
+            "id": "msg-plano",
+            "type": "PLAN",
+            "effects": [
+              "PLAN_PROPOSED"
+            ],
+            "plan_id": "plano-1"
+          },
+          {
+            "id": "msg-observacao",
+            "type": "OBSERVATION",
+            "effects": [
+              "OBSERVATION_UPDATED"
+            ]
+          }
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-estado",
+      "type": "STATE",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "version": 2,
+        "observations": [
+          {
+            "asset": "SINT3",
+            "field": "price",
+            "value": "9.95",
+            "unit": "BRL/share",
+            "observed_at": "2026-12-09T10:15:00-03:00",
+            "source": "fixture-sintetica",
+            "valid_until": "2026-12-09T12:00:00-03:00",
+            "evidence_id": null,
+            "message_id": "msg-observacao"
+          }
+        ],
+        "records": [
+          {
+            "id": "msg-plano",
+            "type": "PLAN",
+            "effects": [
+              "PLAN_PROPOSED"
+            ],
+            "plan_id": "plano-1"
+          },
+          {
+            "id": "msg-observacao",
+            "type": "OBSERVATION",
+            "effects": [
+              "OBSERVATION_UPDATED"
+            ]
+          }
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "REPORT": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-relatorio",
+      "type": "REPORT",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "summary": "Resumo fictício da avaliação.",
+        "references": [
+          "msg-plano"
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-relatorio",
+      "type": "REPORT",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "references": [
+          "msg-plano"
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  },
+  "PENDING": {
+    "valid": {
+      "schema": "strategos/1",
+      "id": "msg-pendencia",
+      "type": "PENDING",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "question": "Qual evidência resolveria a condição?",
+        "reason": "Condição interpretativa inconclusiva.",
+        "references": [
+          "msg-plano"
+        ]
+      }
+    },
+    "invalid": {
+      "schema": "strategos/1",
+      "id": "msg-pendencia",
+      "type": "PENDING",
+      "session": "sintetica-2026-12-09",
+      "created_at": "2026-12-09T10:25:00-03:00",
+      "origin": "strategos",
+      "data": {
+        "snapshot_id": "snapshot-2",
+        "reason": "Condição interpretativa inconclusiva.",
+        "references": [
+          "msg-plano"
+        ]
+      }
+    },
+    "error": "REQUIRED_FIELD"
+  }
+}

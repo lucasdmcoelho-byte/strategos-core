@@ -16,7 +16,7 @@ ZERO = Allocation(D(0), D(0), D(0))
 
 
 def evidence(name, *, valid_until=NOW + timedelta(hours=3), state=Verification.VALID):
-    return Evidence(name, 'fixture-sintetica', NOW, NOW, 'versao-1', 'validade explícita', valid_until, state)
+    return Evidence(name, 'synthetic-fixture', NOW, NOW, 'version-1', 'explicit validity', valid_until, state)
 
 
 def gross(value='5000'):
@@ -24,7 +24,7 @@ def gross(value='5000'):
 
 
 def settings(**changes):
-    return replace(SessionConfig('sessao', 'conta', date(2026, 12, 10),
+    return replace(SessionConfig('session', 'conta', date(2026, 12, 10),
                                  gross(), D(500), D(150), D(100), D(80),
                                  account_timezone=NOW.tzinfo), **changes)
 
@@ -43,16 +43,16 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             session.config.daily_risk = D(200)
         for key in ('daily_risk', 'trade_risk', 'margin', 'safety', 'net_goal'):
-            with self.subTest(key=key), self.assertRaisesRegex(TreasuryError, 'CONFIGURACAO_INCOMPLETA'):
+            with self.subTest(key=key), self.assertRaisesRegex(TreasuryError, 'INCOMPLETE_CONFIGURATION'):
                 book.confirm(settings(account_id='outra', **{key: None}), now=NOW)
 
     def test_T26_prevents_another_active_or_same_day_session(self):
         book, _ = SessionBook().confirm(settings(), now=NOW)
         next_config = settings(id='dia-seguinte', operational_day=NEXT.date())
-        with self.assertRaisesRegex(TreasuryError, 'SESSAO_ATIVA'):
+        with self.assertRaisesRegex(TreasuryError, 'SESSION_ACTIVE'):
             book.confirm(next_config, now=NEXT)
-        closed = book.close('sessao', now=NOW + timedelta(hours=1))
-        with self.assertRaisesRegex(TreasuryError, 'DIA_JA_CONFIGURADO'):
+        closed = book.close('session', now=NOW + timedelta(hours=1))
+        with self.assertRaisesRegex(TreasuryError, 'DAY_ALREADY_CONFIGURED'):
             closed.confirm(settings(id='tentativa'), now=NOW + timedelta(hours=2))
         updated, session = closed.confirm(next_config, now=NEXT)
         self.assertEqual(len(updated.sessions), 2)
@@ -75,10 +75,10 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(utc_representation, evening)
         self.assertNotEqual(utc_representation.date(), evening.date())
         closed = book.close(config.id, now=evening)
-        with self.assertRaisesRegex(TreasuryError, 'DIA_OPERACIONAL_DIVERGENTE'):
+        with self.assertRaisesRegex(TreasuryError, 'OPERATIONAL_DAY_MISMATCH'):
             closed.confirm(replace(config, id='tentativa', operational_day=utc_representation.date()),
                            now=utc_representation)
-        with self.assertRaisesRegex(TreasuryError, 'DIA_JA_CONFIGURADO'):
+        with self.assertRaisesRegex(TreasuryError, 'DAY_ALREADY_CONFIGURED'):
             closed.confirm(replace(config, id='mesmo-dia'), now=utc_representation)
         next_instant = (evening + timedelta(hours=1)).astimezone(timezone.utc)
         updated, opened = closed.confirm(replace(config, id='novo-dia', operational_day=NEXT.date()),
@@ -87,13 +87,13 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(opened.config.operational_day, NEXT.date())
 
     def test_canonical_reference_must_be_supplied_and_cannot_be_swapped(self):
-        with self.assertRaisesRegex(TreasuryError, 'FUSO_CANONICO_AUSENTE'):
+        with self.assertRaisesRegex(TreasuryError, 'MISSING_CANONICAL_TIMEZONE'):
             SessionBook().confirm(replace(settings(), account_timezone=None), now=NOW)
         config = replace(settings(), account_timezone=NOW.tzinfo)
         book, _ = SessionBook().confirm(config, now=NOW)
         closed = book.close(config.id, now=NOW + timedelta(hours=1))
         changed = replace(config, id='mudanca', operational_day=NEXT.date(), account_timezone=timezone.utc)
-        with self.assertRaisesRegex(TreasuryError, 'FUSO_CANONICO_DIVERGENTE'):
+        with self.assertRaisesRegex(TreasuryError, 'CANONICAL_TIMEZONE_MISMATCH'):
             closed.confirm(changed, now=NEXT)
 
     def test_loaded_history_rejects_duplicate_id_day_and_overlapping_sessions(self):
@@ -104,10 +104,10 @@ class SessionTests(unittest.TestCase):
         duplicate_other_account = ConfirmedSession(replace(config, account_id='outra'), NOW, NOW)
         active = ConfirmedSession(replace(config, id='nova', operational_day=NEXT.date()), NEXT)
         for items, code in (
-            ((first, duplicate_other_account), 'IDENTIDADE_DUPLICADA'),
-            ((first, duplicated_day), 'DIA_JA_CONFIGURADO'),
-            ((active, first), 'SESSOES_SOBREPOSTAS'),
-            ((replace(first, closed_at=None), active), 'SESSOES_SOBREPOSTAS'),
+            ((first, duplicate_other_account), 'DUPLICATE_IDENTITY'),
+            ((first, duplicated_day), 'DAY_ALREADY_CONFIGURED'),
+            ((active, first), 'OVERLAPPING_SESSIONS'),
+            ((replace(first, closed_at=None), active), 'OVERLAPPING_SESSIONS'),
         ):
             with self.subTest(code=code), self.assertRaisesRegex(TreasuryError, code):
                 SessionBook(items)
@@ -115,12 +115,12 @@ class SessionTests(unittest.TestCase):
     def test_loaded_history_accepts_adjacent_intervals_and_compares_timezone_semantics(self):
         config = replace(settings(), account_timezone=NOW.tzinfo)
         first = ConfirmedSession(config, NOW, NEXT)
-        same_offset = timezone(timedelta(hours=-3), 'Outro rótulo do mesmo deslocamento')
+        same_offset = timezone(timedelta(hours=-3), 'Another label for the same offset')
         second = ConfirmedSession(replace(config, id='nova', operational_day=NEXT.date(),
                                           account_timezone=same_offset), NEXT.astimezone(timezone.utc))
         self.assertEqual(len(SessionBook((second, first)).sessions), 2)
         different = replace(second, config=replace(second.config, account_timezone=timezone.utc))
-        with self.assertRaisesRegex(TreasuryError, 'FUSO_CANONICO_DIVERGENTE'):
+        with self.assertRaisesRegex(TreasuryError, 'CANONICAL_TIMEZONE_MISMATCH'):
             SessionBook((first, different))
 
 
@@ -189,11 +189,11 @@ class FinancialProjectionTests(unittest.TestCase):
         uncertain = replace(liquid, coverage=None)
         result = snapshot(settings(margin=uncertain, safety=D(50)), commitments=(after,))
         self.assertIsNone(result.margin.usable)
-        self.assertIn('COBERTURA_DE_MARGEM_DESCONHECIDA', result.reasons)
+        self.assertIn('UNKNOWN_MARGIN_COVERAGE', result.reasons)
         self.assertEqual(result.risk.free, D(80))
 
     def test_T15_T23_preserves_known_components_without_certifying_capacity(self):
-        expired = replace(gross(), evidence=replace(evidence('vencida'),
+        expired = replace(gross(), evidence=replace(evidence('expired'),
                           observed_at=NOW - timedelta(minutes=5), valid_until=NOW))
         pending = Commitment('ordem', 'op', Allocation(D(15), D(100), D(350)), ZERO)
         result = snapshot(settings(margin=expired), commitments=(pending,), losses=None,
@@ -214,7 +214,7 @@ class FinancialProjectionTests(unittest.TestCase):
         self.assertEqual(result.exposure.validity, Verification.CONDITIONAL)
         self.assertIsNone(result.exposure.internal_ceiling)
         repeated = Commitment('duplicado', 'op', ZERO, ZERO)
-        with self.assertRaisesRegex(TreasuryError, 'IDENTIDADE_DUPLICADA'):
+        with self.assertRaisesRegex(TreasuryError, 'DUPLICATE_IDENTITY'):
             snapshot(commitments=(repeated, repeated))
 
     def test_negative_net_reference_keeps_external_deficit(self):
@@ -226,11 +226,11 @@ class FinancialProjectionTests(unittest.TestCase):
     def test_closing_keeps_obligations_without_certifying_new_capacity(self):
         book, _ = SessionBook().confirm(settings(), now=NOW)
         closed_at = NOW + timedelta(minutes=30)
-        closed = book.close('sessao', now=closed_at).sessions[0]
+        closed = book.close('session', now=closed_at).sessions[0]
         obligation = Commitment('posicao', 'op', ZERO, Allocation(D(25), D(2000), D(3000)))
         result = project(closed, version=2, at=closed_at, commitments=(obligation,),
                          consumed_losses=(), equity=None)
         self.assertEqual((result.commitments, result.risk.opened, result.margin.opened),
                          ((obligation,), D(25), D(2000)))
         self.assertIsNone(result.risk.operation_capacity)
-        self.assertIn('SESSAO_ENCERRADA', result.reasons)
+        self.assertIn('SESSION_CLOSED', result.reasons)

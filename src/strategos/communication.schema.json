@@ -1,28 +1,70 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Strategos — contrato de comunicação candidato",
+  "title": "Strategos candidate communication contract",
   "oneOf": [
-    { "$ref": "#/$defs/PLANO" },
-    { "$ref": "#/$defs/OBSERVACAO" },
-    { "$ref": "#/$defs/AVALIACAO" },
-    { "$ref": "#/$defs/REVISAO" },
-    { "$ref": "#/$defs/INVALIDACAO" },
-    { "$ref": "#/$defs/MEMORIA" },
-    { "$ref": "#/$defs/INTENCAO" },
-    { "$ref": "#/$defs/ORDEM" },
-    { "$ref": "#/$defs/FILL" },
-    { "$ref": "#/$defs/ENCERRAMENTO_PL" },
-    { "$ref": "#/$defs/CONSULTA" },
-    { "$ref": "#/$defs/ESTADO" },
-    { "$ref": "#/$defs/RELATORIO" },
-    { "$ref": "#/$defs/PENDENCIA" },
-    { "$ref": "#/$defs/CALCULO_SOLICITACAO" },
-    { "$ref": "#/$defs/CALCULO_RESULTADO" },
-    { "$ref": "#/$defs/PRIORIZACAO" },
-    { "$ref": "#/$defs/v12INTENCAO" },
-    { "$ref": "#/$defs/v12ORDEM" },
-    { "$ref": "#/$defs/v12FILL" },
-    { "$ref": "#/$defs/v12ENCERRAMENTO_PL" }
+    {
+      "$ref": "#/$defs/PLAN"
+    },
+    {
+      "$ref": "#/$defs/OBSERVATION"
+    },
+    {
+      "$ref": "#/$defs/EVALUATION"
+    },
+    {
+      "$ref": "#/$defs/REVISION"
+    },
+    {
+      "$ref": "#/$defs/INVALIDATION"
+    },
+    {
+      "$ref": "#/$defs/MEMORY"
+    },
+    {
+      "$ref": "#/$defs/INTENT"
+    },
+    {
+      "$ref": "#/$defs/ORDER"
+    },
+    {
+      "$ref": "#/$defs/FILL"
+    },
+    {
+      "$ref": "#/$defs/CLOSE_PNL"
+    },
+    {
+      "$ref": "#/$defs/QUERY"
+    },
+    {
+      "$ref": "#/$defs/STATE"
+    },
+    {
+      "$ref": "#/$defs/REPORT"
+    },
+    {
+      "$ref": "#/$defs/PENDING"
+    },
+    {
+      "$ref": "#/$defs/CALCULATION_REQUEST"
+    },
+    {
+      "$ref": "#/$defs/CALCULATION_RESULT"
+    },
+    {
+      "$ref": "#/$defs/PRIORITIZATION"
+    },
+    {
+      "$ref": "#/$defs/v12INTENT"
+    },
+    {
+      "$ref": "#/$defs/v12ORDER"
+    },
+    {
+      "$ref": "#/$defs/v12FILL"
+    },
+    {
+      "$ref": "#/$defs/v12CLOSE_PNL"
+    }
   ],
   "$defs": {
     "id": {
@@ -54,48 +96,68 @@
         {
           "type": "object",
           "properties": {
-            "id": { "$ref": "#/$defs/id" },
-            "descricao": { "$ref": "#/$defs/text" },
-            "modo": { "const": "interpretativa" },
-            "obrigatoria": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "description": {
+              "$ref": "#/$defs/text"
+            },
+            "mode": {
+              "const": "interpretive"
+            },
+            "required": {
               "type": "boolean"
             },
-            "validade": { "$ref": "#/$defs/time" },
-            "fonte": { "$ref": "#/$defs/text" },
-            "evidencias": {
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "source": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             }
           },
           "required": [
             "id",
-            "descricao",
-            "modo",
-            "obrigatoria"
+            "description",
+            "mode",
+            "required"
           ],
           "additionalProperties": false
         },
         {
           "type": "object",
           "properties": {
-            "id": { "$ref": "#/$defs/id" },
-            "descricao": { "$ref": "#/$defs/text" },
-            "modo": { "const": "objetiva" },
-            "obrigatoria": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "description": {
+              "$ref": "#/$defs/text"
+            },
+            "mode": {
+              "const": "objective"
+            },
+            "required": {
               "type": "boolean"
             },
-            "campo": { "$ref": "#/$defs/id" },
-            "unidade": {
+            "field": {
+              "$ref": "#/$defs/id"
+            },
+            "unit": {
               "enum": [
-                "BRL/acao",
+                "BRL/share",
                 "BRL",
-                "acoes",
-                "percentual",
-                "indice"
+                "shares",
+                "percent",
+                "index"
               ]
             },
-            "operador": {
+            "operator": {
               "enum": [
                 "eq",
                 "gt",
@@ -104,67 +166,95 @@
                 "lte"
               ]
             },
-            "valor": { "$ref": "#/$defs/decimal" },
-            "validade": { "$ref": "#/$defs/time" },
-            "fonte": { "$ref": "#/$defs/text" },
-            "evidencias": {
+            "value": {
+              "$ref": "#/$defs/decimal"
+            },
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "source": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             }
           },
           "required": [
             "id",
-            "descricao",
-            "modo",
-            "obrigatoria",
-            "campo",
-            "unidade",
-            "operador",
-            "valor"
+            "description",
+            "mode",
+            "required",
+            "field",
+            "unit",
+            "operator",
+            "value"
           ],
           "additionalProperties": false
         },
         {
           "type": "object",
           "properties": {
-            "id": { "$ref": "#/$defs/id" },
-            "descricao": { "$ref": "#/$defs/text" },
-            "modo": { "const": "objetiva" },
-            "obrigatoria": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "description": {
+              "$ref": "#/$defs/text"
+            },
+            "mode": {
+              "const": "objective"
+            },
+            "required": {
               "type": "boolean"
             },
-            "campo": { "$ref": "#/$defs/id" },
-            "unidade": {
+            "field": {
+              "$ref": "#/$defs/id"
+            },
+            "unit": {
               "enum": [
-                "BRL/acao",
+                "BRL/share",
                 "BRL",
-                "acoes",
-                "percentual",
-                "indice"
+                "shares",
+                "percent",
+                "index"
               ]
             },
-            "operador": { "const": "intervalo" },
-            "minimo": { "$ref": "#/$defs/decimal" },
-            "maximo": { "$ref": "#/$defs/decimal" },
-            "validade": { "$ref": "#/$defs/time" },
-            "fonte": { "$ref": "#/$defs/text" },
-            "evidencias": {
+            "operator": {
+              "const": "range"
+            },
+            "minimum": {
+              "$ref": "#/$defs/decimal"
+            },
+            "maximum": {
+              "$ref": "#/$defs/decimal"
+            },
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "source": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             }
           },
           "required": [
             "id",
-            "descricao",
-            "modo",
-            "obrigatoria",
-            "campo",
-            "unidade",
-            "operador",
-            "minimo",
-            "maximo"
+            "description",
+            "mode",
+            "required",
+            "field",
+            "unit",
+            "operator",
+            "minimum",
+            "maximum"
           ],
           "additionalProperties": false
         }
@@ -173,124 +263,156 @@
     "region": {
       "type": "object",
       "properties": {
-        "minimo": { "$ref": "#/$defs/positive" },
-        "maximo": { "$ref": "#/$defs/positive" },
-        "unidade": {
+        "minimum": {
+          "$ref": "#/$defs/positive"
+        },
+        "maximum": {
+          "$ref": "#/$defs/positive"
+        },
+        "unit": {
           "enum": [
-            "BRL/acao"
+            "BRL/share"
           ]
         }
       },
       "required": [
-        "minimo",
-        "maximo",
-        "unidade"
+        "minimum",
+        "maximum",
+        "unit"
       ],
       "additionalProperties": false
     },
     "scenario": {
       "type": "object",
       "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "lado": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "side": {
           "enum": [
-            "compra",
-            "venda",
-            "neutro"
+            "buy",
+            "sell",
+            "neutral"
           ]
         },
-        "entrada": {
+        "entry": {
           "anyOf": [
-            { "$ref": "#/$defs/region" },
+            {
+              "$ref": "#/$defs/region"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "limite_deslocamento": {
+        "displacement_limit": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "unidade": {
+        "unit": {
           "enum": [
-            "BRL/acao"
+            "BRL/share"
           ]
         },
-        "condicoes": {
+        "conditions": {
           "type": "array",
-          "items": { "$ref": "#/$defs/condition" },
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
           "minItems": 0
         },
-        "combinacao": {
+        "combination": {
           "enum": [
             "ALL",
             "ANY"
           ]
         },
-        "estado": {
+        "state": {
           "enum": [
-            "rascunho",
-            "aguardando",
-            "confirmado",
-            "invalidado",
-            "expirado",
-            "esgotado",
-            "inconclusivo",
-            "em_investigacao",
-            "sem_oportunidade"
+            "draft",
+            "waiting",
+            "confirmed",
+            "invalidated",
+            "expired",
+            "exhausted",
+            "inconclusive",
+            "investigating",
+            "no_opportunity"
           ]
         },
-        "dados_ausentes": {
+        "missing_data": {
           "type": "array",
-          "items": { "$ref": "#/$defs/text" },
+          "items": {
+            "$ref": "#/$defs/text"
+          },
           "minItems": 0
         },
-        "aguardar_motivo": { "$ref": "#/$defs/text" },
-        "estrategia": { "$ref": "#/$defs/strategy" }
+        "wait_reason": {
+          "$ref": "#/$defs/text"
+        },
+        "strategy": {
+          "$ref": "#/$defs/strategy"
+        }
       },
       "required": [
         "id",
-        "lado",
-        "entrada",
-        "unidade",
-        "condicoes",
-        "combinacao",
-        "estado"
+        "side",
+        "entry",
+        "unit",
+        "conditions",
+        "combination",
+        "state"
       ],
       "additionalProperties": false
     },
     "observation": {
       "type": "object",
       "properties": {
-        "ativo": { "$ref": "#/$defs/id" },
-        "campo": { "$ref": "#/$defs/id" },
-        "unidade": {
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "field": {
+          "$ref": "#/$defs/id"
+        },
+        "unit": {
           "enum": [
-            "BRL/acao",
+            "BRL/share",
             "BRL",
-            "acoes",
-            "percentual",
-            "indice"
+            "shares",
+            "percent",
+            "index"
           ]
         },
-        "observado_em": { "$ref": "#/$defs/time" },
-        "fonte": { "$ref": "#/$defs/text" },
-        "validade": { "$ref": "#/$defs/time" },
-        "evidencia_id": {
+        "observed_at": {
+          "$ref": "#/$defs/time"
+        },
+        "source": {
+          "$ref": "#/$defs/text"
+        },
+        "valid_until": {
+          "$ref": "#/$defs/time"
+        },
+        "evidence_id": {
           "anyOf": [
-            { "$ref": "#/$defs/id" },
+            {
+              "$ref": "#/$defs/id"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "valor": {
+        "value": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
@@ -298,187 +420,243 @@
         }
       },
       "required": [
-        "ativo",
-        "campo",
-        "unidade",
-        "observado_em",
-        "fonte",
-        "validade"
+        "asset",
+        "field",
+        "unit",
+        "observed_at",
+        "source",
+        "valid_until"
       ],
       "additionalProperties": false
     },
     "currentObservation": {
       "type": "object",
       "properties": {
-        "ativo": { "$ref": "#/$defs/id" },
-        "campo": { "$ref": "#/$defs/id" },
-        "unidade": {
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "field": {
+          "$ref": "#/$defs/id"
+        },
+        "unit": {
           "enum": [
-            "BRL/acao",
+            "BRL/share",
             "BRL",
-            "acoes",
-            "percentual",
-            "indice"
+            "shares",
+            "percent",
+            "index"
           ]
         },
-        "observado_em": { "$ref": "#/$defs/time" },
-        "fonte": { "$ref": "#/$defs/text" },
-        "validade": { "$ref": "#/$defs/time" },
-        "evidencia_id": {
+        "observed_at": {
+          "$ref": "#/$defs/time"
+        },
+        "source": {
+          "$ref": "#/$defs/text"
+        },
+        "valid_until": {
+          "$ref": "#/$defs/time"
+        },
+        "evidence_id": {
           "anyOf": [
-            { "$ref": "#/$defs/id" },
+            {
+              "$ref": "#/$defs/id"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "valor": {
+        "value": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "mensagem_id": { "$ref": "#/$defs/id" }
+        "message_id": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
-        "ativo",
-        "campo",
-        "unidade",
-        "observado_em",
-        "fonte",
-        "validade",
-        "valor",
-        "mensagem_id"
+        "asset",
+        "field",
+        "unit",
+        "observed_at",
+        "source",
+        "valid_until",
+        "value",
+        "message_id"
       ],
       "additionalProperties": false
     },
     "planSummary": {
       "type": "object",
       "properties": {
-        "plano_id": { "$ref": "#/$defs/id" },
-        "ativo": { "$ref": "#/$defs/id" },
-        "revisao": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
           "type": "integer",
           "minimum": 1
         },
-        "estado": {
+        "state": {
           "enum": [
-            "vigente",
-            "invalidado",
-            "expirado"
+            "active",
+            "invalidated",
+            "expired"
           ]
         },
-        "mensagem_id": { "$ref": "#/$defs/id" },
-        "validade": { "$ref": "#/$defs/time" }
+        "message_id": {
+          "$ref": "#/$defs/id"
+        },
+        "valid_until": {
+          "$ref": "#/$defs/time"
+        }
       },
       "required": [
-        "plano_id",
-        "ativo",
-        "revisao",
-        "estado",
-        "mensagem_id",
-        "validade"
+        "plan_id",
+        "asset",
+        "revision",
+        "state",
+        "message_id",
+        "valid_until"
       ],
       "additionalProperties": false
     },
     "record": {
       "type": "object",
       "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "$ref": "#/$defs/id" },
-        "efeitos": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "$ref": "#/$defs/id"
+        },
+        "effects": {
           "type": "array",
-          "items": { "$ref": "#/$defs/id" },
+          "items": {
+            "$ref": "#/$defs/id"
+          },
           "minItems": 0
         },
-        "corrige": { "$ref": "#/$defs/id" },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "corrects": {
+          "$ref": "#/$defs/id"
+        },
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         },
-        "ordem_id": { "$ref": "#/$defs/id" },
-        "posicao_id": { "$ref": "#/$defs/id" }
+        "order_id": {
+          "$ref": "#/$defs/id"
+        },
+        "position_id": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "id",
-        "tipo",
-        "efeitos"
+        "type",
+        "effects"
       ],
       "additionalProperties": false
     },
     "calculation": {
       "type": "object",
       "properties": {
-        "versao": { "$ref": "#/$defs/id" },
-        "modalidade": {
+        "version": {
+          "$ref": "#/$defs/id"
+        },
+        "calculation_mode": {
           "enum": [
-            "quantidade",
-            "objetivo",
-            "deslocamento",
-            "risco",
+            "quantity",
+            "objective",
+            "displacement",
+            "risk",
             "capital"
           ]
         },
-        "configuracoes": {
+        "configurations": {
           "type": "array",
-          "items": { "$ref": "#/$defs/id" },
+          "items": {
+            "$ref": "#/$defs/id"
+          },
           "minItems": 0
         },
-        "moeda": {
+        "currency": {
           "enum": [
             "BRL"
           ]
         },
-        "status": { "$ref": "#/$defs/id" },
-        "motivos": {
+        "status": {
+          "$ref": "#/$defs/id"
+        },
+        "reasons": {
           "type": "array",
-          "items": { "$ref": "#/$defs/text" },
+          "items": {
+            "$ref": "#/$defs/text"
+          },
           "minItems": 0
         },
-        "bruto": {
+        "gross": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "custos": {
+        "costs": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "apos_custos": {
+        "after_costs": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "provisao": {
+        "provision": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "apos_provisao": {
+        "after_provision": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "requerida": {
+        "required": {
           "anyOf": [
             {
               "type": "integer",
@@ -490,7 +668,7 @@
             }
           ]
         },
-        "admissivel": {
+        "admissible": {
           "anyOf": [
             {
               "type": "integer",
@@ -502,7 +680,7 @@
             }
           ]
         },
-        "selecionada": {
+        "selected": {
           "anyOf": [
             {
               "type": "integer",
@@ -514,17 +692,21 @@
             }
           ]
         },
-        "exposicao": {
+        "exposure": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "risco": {
+        "risk": {
           "anyOf": [
-            { "$ref": "#/$defs/decimal" },
+            {
+              "$ref": "#/$defs/decimal"
+            },
             {
               "type": "null"
             }
@@ -532,15 +714,15 @@
         }
       },
       "required": [
-        "versao",
-        "modalidade",
-        "configuracoes",
-        "moeda",
+        "version",
+        "calculation_mode",
+        "configurations",
+        "currency",
         "status"
       ],
       "additionalProperties": false
     },
-    "PLANO": {
+    "PLAN": {
       "type": "object",
       "properties": {
         "schema": {
@@ -550,89 +732,127 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "PLANO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "PLAN"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "ativo": { "$ref": "#/$defs/id" },
-            "revisao": { "const": 1 },
-            "principal": { "$ref": "#/$defs/text" },
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "revision": {
+              "const": 1
+            },
+            "primary": {
+              "$ref": "#/$defs/text"
+            },
             "rival": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "discriminante": {
+            "discriminant": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "cenarios": {
+            "scenarios": {
               "type": "array",
-              "items": { "$ref": "#/$defs/scenario" },
+              "items": {
+                "$ref": "#/$defs/scenario"
+              },
               "minItems": 1
             },
-            "regioes": {
+            "regions": {
               "type": "array",
-              "items": { "$ref": "#/$defs/region" },
+              "items": {
+                "$ref": "#/$defs/region"
+              },
               "minItems": 0
             },
-            "invalida": {
+            "invalidates": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "validade": { "$ref": "#/$defs/time" },
-            "evidencias": {
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "referencias_metodologicas": {
+            "methodology_references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" },
-            "estrategia": { "$ref": "#/$defs/strategy" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "strategy": {
+              "$ref": "#/$defs/strategy"
+            }
           },
           "required": [
-            "ativo",
-            "revisao",
-            "principal",
-            "cenarios",
-            "validade"
+            "asset",
+            "revision",
+            "primary",
+            "scenarios",
+            "valid_until"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" }
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id"
       ],
       "additionalProperties": false
     },
-    "OBSERVACAO": {
+    "OBSERVATION": {
       "type": "object",
       "properties": {
         "schema": {
@@ -642,40 +862,56 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "OBSERVACAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "OBSERVATION"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "itens": {
+            "items": {
               "type": "array",
-              "items": { "$ref": "#/$defs/observation" },
+              "items": {
+                "$ref": "#/$defs/observation"
+              },
               "minItems": 1
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "itens"
+            "items"
           ],
           "additionalProperties": false
         },
-        "corrige": { "$ref": "#/$defs/id" }
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "AVALIACAO": {
+    "EVALUATION": {
       "type": "object",
       "properties": {
         "schema": {
@@ -685,51 +921,81 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "AVALIACAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "EVALUATION"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "cenario_id": { "$ref": "#/$defs/id" },
-            "condicao_id": { "$ref": "#/$defs/id" },
-            "estado": {
+            "scenario_id": {
+              "$ref": "#/$defs/id"
+            },
+            "condition_id": {
+              "$ref": "#/$defs/id"
+            },
+            "state": {
               "enum": [
-                "satisfeita",
-                "nao_satisfeita",
-                "inconclusiva"
+                "satisfied",
+                "unsatisfied",
+                "inconclusive"
               ]
             },
-            "evidencias": {
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "observacao_ids": {
+            "observation_ids": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "observado_em": { "$ref": "#/$defs/time" },
-            "validade": { "$ref": "#/$defs/time" },
-            "justificativa": { "$ref": "#/$defs/text" },
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "notas": { "$ref": "#/$defs/text" }
+            "observed_at": {
+              "$ref": "#/$defs/time"
+            },
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "justification": {
+              "$ref": "#/$defs/text"
+            },
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "cenario_id",
-            "condicao_id",
-            "estado",
-            "observado_em",
-            "validade",
-            "justificativa"
+            "scenario_id",
+            "condition_id",
+            "state",
+            "observed_at",
+            "valid_until",
+            "justification"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -737,17 +1003,17 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "REVISAO": {
+    "REVISION": {
       "type": "object",
       "properties": {
         "schema": {
@@ -757,73 +1023,111 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "REVISAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "REVISION"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "principal": { "$ref": "#/$defs/text" },
+            "primary": {
+              "$ref": "#/$defs/text"
+            },
             "rival": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "discriminante": {
+            "discriminant": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "cenarios": {
+            "scenarios": {
               "type": "array",
-              "items": { "$ref": "#/$defs/scenario" },
+              "items": {
+                "$ref": "#/$defs/scenario"
+              },
               "minItems": 1
             },
-            "regioes": {
+            "regions": {
               "type": "array",
-              "items": { "$ref": "#/$defs/region" },
+              "items": {
+                "$ref": "#/$defs/region"
+              },
               "minItems": 0
             },
-            "invalida": {
+            "invalidates": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "validade": { "$ref": "#/$defs/time" },
-            "evidencias": {
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "referencias_metodologicas": {
+            "methodology_references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "motivo": { "$ref": "#/$defs/text" },
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "notas": { "$ref": "#/$defs/text" },
-            "estrategia": { "$ref": "#/$defs/strategy" }
+            "reason": {
+              "$ref": "#/$defs/text"
+            },
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "strategy": {
+              "$ref": "#/$defs/strategy"
+            }
           },
           "required": [
-            "motivo",
-            "validade"
+            "reason",
+            "valid_until"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -831,17 +1135,17 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "INVALIDACAO": {
+    "INVALIDATION": {
       "type": "object",
       "properties": {
         "schema": {
@@ -851,32 +1155,54 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "INVALIDACAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "INVALIDATION"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "motivo": { "$ref": "#/$defs/text" },
-            "evidencias": {
+            "reason": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "validade": { "$ref": "#/$defs/time" },
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "notas": { "$ref": "#/$defs/text" }
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "motivo",
-            "validade"
+            "reason",
+            "valid_until"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -884,17 +1210,17 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "MEMORIA": {
+    "MEMORY": {
       "type": "object",
       "properties": {
         "schema": {
@@ -904,35 +1230,55 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "MEMORIA" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "MEMORY"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "conclusao": { "$ref": "#/$defs/text" },
-            "evidencias": {
+            "conclusion": {
+              "$ref": "#/$defs/text"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "limitacoes": {
+            "limitations": {
               "type": "array",
-              "items": { "$ref": "#/$defs/text" },
+              "items": {
+                "$ref": "#/$defs/text"
+              },
               "minItems": 0
             },
-            "referencias_metodologicas": {
+            "methodology_references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "conclusao",
-            "limitacoes"
+            "conclusion",
+            "limitations"
           ],
           "additionalProperties": false
         }
@@ -940,15 +1286,15 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "INTENCAO": {
+    "INTENT": {
       "type": "object",
       "properties": {
         "schema": {
@@ -957,75 +1303,99 @@
             "strategos/1.1"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "INTENCAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "INTENT"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "ativo": { "$ref": "#/$defs/id" },
-            "lado": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "side": {
               "enum": [
-                "compra",
-                "venda"
+                "buy",
+                "sell"
               ]
             },
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "tipo_ordem": {
+            "order_type": {
               "enum": [
-                "limitada",
-                "mercado"
+                "limit",
+                "market"
               ]
             },
-            "preco_limite": {
+            "limit_price": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "cenario_id": { "$ref": "#/$defs/id" },
+            "scenario_id": {
+              "$ref": "#/$defs/id"
+            },
             "stop": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "alvo": {
+            "target": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "unidade": {
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "ativo",
-            "lado",
-            "quantidade",
-            "tipo_ordem",
-            "unidade"
+            "asset",
+            "side",
+            "quantity",
+            "order_type",
+            "unit"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -1033,15 +1403,15 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "ORDEM": {
+    "ORDER": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1050,60 +1420,82 @@
             "strategos/1.1"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "ORDEM" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "ORDER"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "acao": {
+            "action": {
               "enum": [
-                "registrar",
-                "alterar",
-                "cancelar"
+                "register",
+                "amend",
+                "cancel"
               ]
             },
-            "ativo": { "$ref": "#/$defs/id" },
-            "lado": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "side": {
               "enum": [
-                "compra",
-                "venda"
+                "buy",
+                "sell"
               ]
             },
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "preco_limite": { "$ref": "#/$defs/positive" },
-            "unidade": {
+            "limit_price": {
+              "$ref": "#/$defs/positive"
+            },
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "declaracao_operador": { "$ref": "#/$defs/text" },
-            "notas": { "$ref": "#/$defs/text" }
+            "operator_declaration": {
+              "$ref": "#/$defs/text"
+            },
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "acao",
-            "declaracao_operador"
+            "action",
+            "operator_declaration"
           ],
           "additionalProperties": false
         },
-        "ordem_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "order_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "ordem_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "order_id"
       ],
       "additionalProperties": false
     },
@@ -1116,67 +1508,91 @@
             "strategos/1.1"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "FILL" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "FILL"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "fill_id": { "$ref": "#/$defs/id" },
-            "quantidade": {
+            "fill_id": {
+              "$ref": "#/$defs/id"
+            },
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "preco": { "$ref": "#/$defs/positive" },
-            "unidade": {
+            "price": {
+              "$ref": "#/$defs/positive"
+            },
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "horario": { "$ref": "#/$defs/time" },
-            "custos": {
+            "timestamp": {
+              "$ref": "#/$defs/time"
+            },
+            "costs": {
               "anyOf": [
-                { "$ref": "#/$defs/decimal" },
+                {
+                  "$ref": "#/$defs/decimal"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "moeda": {
+            "currency": {
               "enum": [
                 "BRL"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
             "fill_id",
-            "quantidade",
-            "preco",
-            "unidade",
-            "horario"
+            "quantity",
+            "price",
+            "unit",
+            "timestamp"
           ],
           "additionalProperties": false
         },
-        "ordem_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "order_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "ordem_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "order_id"
       ],
       "additionalProperties": false
     },
-    "ENCERRAMENTO_PL": {
+    "CLOSE_PNL": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1185,67 +1601,89 @@
             "strategos/1.1"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "ENCERRAMENTO_PL" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "CLOSE_PNL"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "pl": { "$ref": "#/$defs/decimal" },
+            "pnl": {
+              "$ref": "#/$defs/decimal"
+            },
             "base": {
               "enum": [
-                "bruto",
-                "apos_custos"
+                "gross",
+                "after_costs"
               ]
             },
-            "horario": { "$ref": "#/$defs/time" },
-            "custos": {
+            "timestamp": {
+              "$ref": "#/$defs/time"
+            },
+            "costs": {
               "anyOf": [
-                { "$ref": "#/$defs/decimal" },
+                {
+                  "$ref": "#/$defs/decimal"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "moeda": {
+            "currency": {
               "enum": [
                 "BRL"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "quantidade",
-            "pl",
+            "quantity",
+            "pnl",
             "base",
-            "horario",
-            "moeda"
+            "timestamp",
+            "currency"
           ],
           "additionalProperties": false
         },
-        "posicao_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "position_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "posicao_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "position_id"
       ],
       "additionalProperties": false
     },
-    "CONSULTA": {
+    "QUERY": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1255,30 +1693,52 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "CONSULTA" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "QUERY"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "assunto": { "$ref": "#/$defs/id" },
-            "filtros": {
+            "subject": {
+              "$ref": "#/$defs/id"
+            },
+            "filters": {
               "type": "object",
               "properties": {
-                "ativo": { "$ref": "#/$defs/id" },
-                "plano_id": { "$ref": "#/$defs/id" },
-                "ordem_id": { "$ref": "#/$defs/id" },
-                "posicao_id": { "$ref": "#/$defs/id" }
+                "asset": {
+                  "$ref": "#/$defs/id"
+                },
+                "plan_id": {
+                  "$ref": "#/$defs/id"
+                },
+                "order_id": {
+                  "$ref": "#/$defs/id"
+                },
+                "position_id": {
+                  "$ref": "#/$defs/id"
+                }
               },
               "required": [],
               "additionalProperties": false
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "assunto"
+            "subject"
           ],
           "additionalProperties": false
         }
@@ -1286,15 +1746,15 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "ESTADO": {
+    "STATE": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1304,52 +1764,78 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "ESTADO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "STATE"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "versao": {
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "version": {
               "type": "integer",
               "minimum": 0
             },
-            "planos": {
+            "plans": {
               "type": "array",
-              "items": { "$ref": "#/$defs/planSummary" },
+              "items": {
+                "$ref": "#/$defs/planSummary"
+              },
               "minItems": 0
             },
-            "observacoes": {
+            "observations": {
               "type": "array",
-              "items": { "$ref": "#/$defs/currentObservation" },
+              "items": {
+                "$ref": "#/$defs/currentObservation"
+              },
               "minItems": 0
             },
-            "registros": {
+            "records": {
               "type": "array",
-              "items": { "$ref": "#/$defs/record" },
+              "items": {
+                "$ref": "#/$defs/record"
+              },
               "minItems": 0
             },
-            "calculos": {
+            "calculations": {
               "type": "array",
-              "items": { "$ref": "#/$defs/calculation" },
+              "items": {
+                "$ref": "#/$defs/calculation"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" },
-            "contexto": {
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "context": {
               "type": "array",
-              "items": { "$ref": "#/$defs/planContext" },
+              "items": {
+                "$ref": "#/$defs/planContext"
+              },
               "minItems": 0
             },
-            "prioridades": {
+            "priorities": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
-                  "ativo": { "$ref": "#/$defs/id" },
-                  "prioridade": {
+                  "asset": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "priority": {
                     "anyOf": [
                       {
                         "type": "integer",
@@ -1361,65 +1847,85 @@
                       }
                     ]
                   },
-                  "motivo": { "$ref": "#/$defs/text" },
-                  "mensagem_id": { "$ref": "#/$defs/id" },
-                  "origem": { "$ref": "#/$defs/id" },
-                  "criado_em": { "$ref": "#/$defs/time" }
+                  "reason": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "message_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "origin": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "created_at": {
+                    "$ref": "#/$defs/time"
+                  }
                 },
                 "required": [
-                  "ativo",
-                  "prioridade",
-                  "mensagem_id",
-                  "origem",
-                  "criado_em"
+                  "asset",
+                  "priority",
+                  "message_id",
+                  "origin",
+                  "created_at"
                 ],
                 "additionalProperties": false
               },
               "minItems": 0
             },
-            "operacional": {
+            "operational": {
               "type": "object",
               "properties": {
-                "ordens": {
+                "orders": {
                   "type": "array",
                   "minItems": 0,
                   "items": {
                     "type": "object",
                     "properties": {
-                      "ordem_id": { "$ref": "#/$defs/id" },
-                      "posicao_id": { "$ref": "#/$defs/id" },
-                      "operacao_id": { "$ref": "#/$defs/id" },
-                      "ativo": { "$ref": "#/$defs/id" },
-                      "lado": {
+                      "order_id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "position_id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "operation_id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "asset": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "side": {
                         "enum": [
-                          "compra",
-                          "venda"
+                          "buy",
+                          "sell"
                         ]
                       },
-                      "efeito_posicao": {
+                      "position_effect": {
                         "enum": [
-                          "abrir",
-                          "aumentar",
-                          "reduzir"
+                          "open",
+                          "increase",
+                          "reduce"
                         ]
                       },
-                      "intencao_id": {
+                      "intent_id": {
                         "anyOf": [
-                          { "$ref": "#/$defs/id" },
+                          {
+                            "$ref": "#/$defs/id"
+                          },
                           {
                             "type": "null"
                           }
                         ]
                       },
-                      "plano_id": {
+                      "plan_id": {
                         "anyOf": [
-                          { "$ref": "#/$defs/id" },
+                          {
+                            "$ref": "#/$defs/id"
+                          },
                           {
                             "type": "null"
                           }
                         ]
                       },
-                      "revisao_base": {
+                      "base_revision": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -1430,30 +1936,34 @@
                           }
                         ]
                       },
-                      "horario": { "$ref": "#/$defs/time" },
-                      "preco_limite": { "$ref": "#/$defs/positive" },
-                      "estado": {
+                      "timestamp": {
+                        "$ref": "#/$defs/time"
+                      },
+                      "limit_price": {
+                        "$ref": "#/$defs/positive"
+                      },
+                      "state": {
                         "enum": [
-                          "ENVIADA",
-                          "PARCIAL",
-                          "EXECUTADA",
-                          "CANCELAMENTO_SOLICITADO",
-                          "CANCELADA"
+                          "SENT",
+                          "PARTIAL",
+                          "FILLED",
+                          "CANCEL_REQUESTED",
+                          "CANCELLED"
                         ]
                       },
-                      "quantidade_total": {
+                      "total_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "quantidade_executada": {
+                      "executed_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "quantidade_pendente": {
+                      "pending_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "quantidade_requerida": {
+                      "required_quantity": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -1464,7 +1974,7 @@
                           }
                         ]
                       },
-                      "quantidade_admissivel": {
+                      "admissible_quantity": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -1475,7 +1985,7 @@
                           }
                         ]
                       },
-                      "quantidade_selecionada": {
+                      "selected_quantity": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -1488,62 +1998,68 @@
                       }
                     },
                     "required": [
-                      "ordem_id",
-                      "posicao_id",
-                      "operacao_id",
-                      "ativo",
-                      "lado",
-                      "efeito_posicao",
-                      "intencao_id",
-                      "plano_id",
-                      "revisao_base",
-                      "horario",
-                      "preco_limite",
-                      "estado",
-                      "quantidade_total",
-                      "quantidade_executada",
-                      "quantidade_pendente",
-                      "quantidade_requerida",
-                      "quantidade_admissivel",
-                      "quantidade_selecionada"
+                      "order_id",
+                      "position_id",
+                      "operation_id",
+                      "asset",
+                      "side",
+                      "position_effect",
+                      "intent_id",
+                      "plan_id",
+                      "base_revision",
+                      "timestamp",
+                      "limit_price",
+                      "state",
+                      "total_quantity",
+                      "executed_quantity",
+                      "pending_quantity",
+                      "required_quantity",
+                      "admissible_quantity",
+                      "selected_quantity"
                     ],
                     "additionalProperties": false
                   }
                 },
-                "posicoes": {
+                "positions": {
                   "type": "array",
                   "minItems": 0,
                   "items": {
                     "type": "object",
                     "properties": {
-                      "posicao_id": { "$ref": "#/$defs/id" },
-                      "operacao_id": { "$ref": "#/$defs/id" },
-                      "ativo": { "$ref": "#/$defs/id" },
-                      "lado": {
+                      "position_id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "operation_id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "asset": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "side": {
                         "enum": [
-                          "compra",
-                          "venda"
+                          "buy",
+                          "sell"
                         ]
                       },
-                      "estado": {
+                      "state": {
                         "enum": [
-                          "ABERTA",
-                          "ENCERRADA"
+                          "OPEN",
+                          "CLOSED"
                         ]
                       },
-                      "quantidade_aberta": {
+                      "open_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "quantidade_entradas": {
+                      "entry_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "quantidade_reducoes": {
+                      "reduction_quantity": {
                         "type": "integer",
                         "minimum": 0
                       },
-                      "preco_medio_bruto_entradas": {
+                      "average_gross_entry_price": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -1554,7 +2070,7 @@
                           }
                         ]
                       },
-                      "preco_medio_remanescente": {
+                      "remaining_average_price": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -1565,38 +2081,50 @@
                           }
                         ]
                       },
-                      "resultados_informados": {
+                      "reported_results": {
                         "type": "array",
                         "minItems": 0,
                         "items": {
                           "type": "object",
                           "properties": {
-                            "mensagem_id": { "$ref": "#/$defs/id" },
-                            "horario": { "$ref": "#/$defs/time" },
-                            "quantidade": {
+                            "message_id": {
+                              "$ref": "#/$defs/id"
+                            },
+                            "timestamp": {
+                              "$ref": "#/$defs/time"
+                            },
+                            "quantity": {
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 1000000000000
                             },
-                            "pl": { "$ref": "#/$defs/decimal" },
+                            "pnl": {
+                              "$ref": "#/$defs/decimal"
+                            },
                             "base": {
                               "enum": [
-                                "bruto",
-                                "apos_custos"
+                                "gross",
+                                "after_costs"
                               ]
                             },
-                            "moeda": { "const": "BRL" },
+                            "currency": {
+                              "const": "BRL"
+                            },
                             "fill_id": {
                               "anyOf": [
-                                { "$ref": "#/$defs/id" },
+                                {
+                                  "$ref": "#/$defs/id"
+                                },
                                 {
                                   "type": "null"
                                 }
                               ]
                             },
-                            "preco_saida": {
+                            "exit_price": {
                               "anyOf": [
-                                { "$ref": "#/$defs/positive" },
+                                {
+                                  "$ref": "#/$defs/positive"
+                                },
                                 {
                                   "type": "null"
                                 }
@@ -1604,92 +2132,106 @@
                             }
                           },
                           "required": [
-                            "mensagem_id",
-                            "horario",
-                            "quantidade",
-                            "pl",
+                            "message_id",
+                            "timestamp",
+                            "quantity",
+                            "pnl",
                             "base",
-                            "moeda",
+                            "currency",
                             "fill_id",
-                            "preco_saida"
+                            "exit_price"
                           ],
                           "additionalProperties": false
                         }
                       }
                     },
                     "required": [
-                      "posicao_id",
-                      "operacao_id",
-                      "ativo",
-                      "lado",
-                      "estado",
-                      "quantidade_aberta",
-                      "quantidade_entradas",
-                      "quantidade_reducoes",
-                      "preco_medio_bruto_entradas",
-                      "preco_medio_remanescente",
-                      "resultados_informados"
+                      "position_id",
+                      "operation_id",
+                      "asset",
+                      "side",
+                      "state",
+                      "open_quantity",
+                      "entry_quantity",
+                      "reduction_quantity",
+                      "average_gross_entry_price",
+                      "remaining_average_price",
+                      "reported_results"
                     ],
                     "additionalProperties": false
                   }
                 },
-                "eventos": {
+                "events": {
                   "type": "array",
                   "minItems": 0,
                   "items": {
                     "type": "object",
                     "properties": {
-                      "mensagem": {
+                      "message": {
                         "oneOf": [
-                          { "$ref": "#/$defs/v12INTENCAO" },
-                          { "$ref": "#/$defs/v12ORDEM" },
-                          { "$ref": "#/$defs/v12FILL" },
-                          { "$ref": "#/$defs/v12ENCERRAMENTO_PL" }
+                          {
+                            "$ref": "#/$defs/v12INTENT"
+                          },
+                          {
+                            "$ref": "#/$defs/v12ORDER"
+                          },
+                          {
+                            "$ref": "#/$defs/v12FILL"
+                          },
+                          {
+                            "$ref": "#/$defs/v12CLOSE_PNL"
+                          }
                         ]
                       },
-                      "horario": { "$ref": "#/$defs/time" },
-                      "ativo": {
+                      "timestamp": {
+                        "$ref": "#/$defs/time"
+                      },
+                      "asset": {
                         "anyOf": [
-                          { "$ref": "#/$defs/id" },
+                          {
+                            "$ref": "#/$defs/id"
+                          },
                           {
                             "type": "null"
                           }
                         ]
                       },
-                      "pendencias": {
+                      "pending": {
                         "type": "array",
                         "minItems": 0,
-                        "items": { "$ref": "#/$defs/id" }
+                        "items": {
+                          "$ref": "#/$defs/id"
+                        }
                       },
-                      "substituido": {
+                      "superseded": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "mensagem",
-                      "horario",
-                      "ativo",
-                      "pendencias",
-                      "substituido"
+                      "message",
+                      "timestamp",
+                      "asset",
+                      "pending",
+                      "superseded"
                     ],
                     "additionalProperties": false
                   }
                 }
               },
               "required": [
-                "ordens",
-                "posicoes",
-                "eventos"
+                "orders",
+                "positions",
+                "events"
               ],
               "additionalProperties": false
             }
           },
           "required": [
             "snapshot_id",
-            "versao",
-            "planos",
-            "observacoes",
-            "registros"
+            "version",
+            "plans",
+            "observations",
+            "records"
           ],
           "additionalProperties": false
         }
@@ -1697,33 +2239,35 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false,
       "allOf": [
         {
           "if": {
             "properties": {
-              "dados": {
+              "data": {
                 "required": [
-                  "operacional"
+                  "operational"
                 ]
               }
             }
           },
           "then": {
             "properties": {
-              "schema": { "const": "strategos/1.2" }
+              "schema": {
+                "const": "strategos/1.2"
+              }
             }
           }
         }
       ]
     },
-    "RELATORIO": {
+    "REPORT": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1733,32 +2277,52 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "RELATORIO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "REPORT"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "resumo": { "$ref": "#/$defs/text" },
-            "referencias": {
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "summary": {
+              "$ref": "#/$defs/text"
+            },
+            "references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "calculos": {
+            "calculations": {
               "type": "array",
-              "items": { "$ref": "#/$defs/calculation" },
+              "items": {
+                "$ref": "#/$defs/calculation"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
             "snapshot_id",
-            "resumo",
-            "referencias"
+            "summary",
+            "references"
           ],
           "additionalProperties": false
         }
@@ -1766,15 +2330,15 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "PENDENCIA": {
+    "PENDING": {
       "type": "object",
       "properties": {
         "schema": {
@@ -1784,29 +2348,49 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "PENDENCIA" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "PENDING"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "snapshot_id": { "$ref": "#/$defs/id" },
-            "pergunta": { "$ref": "#/$defs/text" },
-            "motivo": { "$ref": "#/$defs/text" },
-            "referencias": {
+            "snapshot_id": {
+              "$ref": "#/$defs/id"
+            },
+            "question": {
+              "$ref": "#/$defs/text"
+            },
+            "reason": {
+              "$ref": "#/$defs/text"
+            },
+            "references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
             "snapshot_id",
-            "pergunta",
-            "motivo",
-            "referencias"
+            "question",
+            "reason",
+            "references"
           ],
           "additionalProperties": false
         }
@@ -1814,92 +2398,124 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
     "strategy": {
       "type": "object",
       "properties": {
-        "versao_metodologica": { "$ref": "#/$defs/id" },
-        "registros_abc": {
+        "methodology_version": {
+          "$ref": "#/$defs/id"
+        },
+        "abc_records": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "id": { "$ref": "#/$defs/id" },
-              "tipo": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
                 "enum": [
                   "A",
                   "B",
                   "C"
                 ]
               },
-              "revisao": {
+              "revision": {
                 "type": "integer",
                 "minimum": 1
               },
-              "revisao_anterior": {
+              "previous_revision": {
                 "type": "integer",
                 "minimum": 1
               },
-              "conteudo": { "$ref": "#/$defs/text" }
+              "content": {
+                "$ref": "#/$defs/text"
+              }
             },
             "required": [
               "id",
-              "tipo",
-              "revisao",
-              "conteudo"
+              "type",
+              "revision",
+              "content"
             ],
             "additionalProperties": false
           },
           "minItems": 0
         },
-        "horizonte": { "$ref": "#/$defs/text" },
-        "corte_informacional": { "$ref": "#/$defs/time" },
-        "movimento": { "$ref": "#/$defs/text" },
-        "combustivel": { "$ref": "#/$defs/text" },
-        "trajetoria": { "$ref": "#/$defs/text" },
-        "percurso_restante": { "$ref": "#/$defs/text" },
-        "postura": {
+        "horizon": {
+          "$ref": "#/$defs/text"
+        },
+        "information_cutoff": {
+          "$ref": "#/$defs/time"
+        },
+        "movement": {
+          "$ref": "#/$defs/text"
+        },
+        "fuel": {
+          "$ref": "#/$defs/text"
+        },
+        "trajectory": {
+          "$ref": "#/$defs/text"
+        },
+        "remaining_path": {
+          "$ref": "#/$defs/text"
+        },
+        "stance": {
           "enum": [
-            "ANTES",
-            "DEPOIS"
+            "BEFORE",
+            "AFTER"
           ]
         },
-        "evidencias_presentes": {
+        "present_evidence": {
           "type": "array",
-          "items": { "$ref": "#/$defs/id" },
+          "items": {
+            "$ref": "#/$defs/id"
+          },
           "minItems": 0
         },
-        "evidencias_ausentes": {
+        "missing_evidence": {
           "type": "array",
-          "items": { "$ref": "#/$defs/text" },
+          "items": {
+            "$ref": "#/$defs/text"
+          },
           "minItems": 0
         },
-        "invalida_analitica": { "$ref": "#/$defs/text" },
-        "proximo_dado_discriminante": { "$ref": "#/$defs/text" },
-        "preco_saida": {
+        "analytical_invalidation": {
+          "$ref": "#/$defs/text"
+        },
+        "next_discriminating_data": {
+          "$ref": "#/$defs/text"
+        },
+        "exit_price": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "stop_financeiro": {
+        "financial_stop": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "unidade_preco": { "const": "BRL/acao" }
+        "price_unit": {
+          "const": "BRL/share"
+        }
       },
       "required": [],
       "additionalProperties": false
@@ -1907,151 +2523,201 @@
     "planContext": {
       "type": "object",
       "properties": {
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
           "type": "integer",
           "minimum": 1
         },
-        "vigente": {
+        "current": {
           "type": "object",
           "properties": {
-            "ativo": { "$ref": "#/$defs/id" },
-            "revisao": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "revision": {
               "type": "integer",
               "minimum": 1
             },
-            "principal": { "$ref": "#/$defs/text" },
+            "primary": {
+              "$ref": "#/$defs/text"
+            },
             "rival": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "discriminante": {
+            "discriminant": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "cenarios": {
+            "scenarios": {
               "type": "array",
-              "items": { "$ref": "#/$defs/scenario" },
+              "items": {
+                "$ref": "#/$defs/scenario"
+              },
               "minItems": 1
             },
-            "regioes": {
+            "regions": {
               "type": "array",
-              "items": { "$ref": "#/$defs/region" },
+              "items": {
+                "$ref": "#/$defs/region"
+              },
               "minItems": 0
             },
-            "invalida": {
+            "invalidates": {
               "anyOf": [
-                { "$ref": "#/$defs/text" },
+                {
+                  "$ref": "#/$defs/text"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "validade": { "$ref": "#/$defs/time" },
-            "evidencias": {
+            "valid_until": {
+              "$ref": "#/$defs/time"
+            },
+            "evidence": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "referencias_metodologicas": {
+            "methodology_references": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "notas": { "$ref": "#/$defs/text" },
-            "estrategia": { "$ref": "#/$defs/strategy" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "strategy": {
+              "$ref": "#/$defs/strategy"
+            }
           },
           "required": [
-            "ativo",
-            "revisao",
-            "principal",
-            "cenarios",
-            "validade"
+            "asset",
+            "revision",
+            "primary",
+            "scenarios",
+            "valid_until"
           ],
           "additionalProperties": false
         },
-        "observacoes_referenciadas": {
+        "referenced_observations": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "id": { "$ref": "#/$defs/id" },
-              "origem": { "$ref": "#/$defs/id" },
-              "criado_em": { "$ref": "#/$defs/time" },
-              "corrige": { "$ref": "#/$defs/id" },
-              "itens": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "origin": {
+                "$ref": "#/$defs/id"
+              },
+              "created_at": {
+                "$ref": "#/$defs/time"
+              },
+              "corrects": {
+                "$ref": "#/$defs/id"
+              },
+              "items": {
                 "type": "array",
-                "items": { "$ref": "#/$defs/observation" },
+                "items": {
+                  "$ref": "#/$defs/observation"
+                },
                 "minItems": 1
               }
             },
             "required": [
               "id",
-              "origem",
-              "criado_em",
-              "itens"
+              "origin",
+              "created_at",
+              "items"
             ],
             "additionalProperties": false
           },
           "minItems": 0
         },
-        "historico": {
+        "history": {
           "type": "array",
           "items": {
             "oneOf": [
-              { "$ref": "#/$defs/PLANO" },
-              { "$ref": "#/$defs/REVISAO" },
-              { "$ref": "#/$defs/INVALIDACAO" },
-              { "$ref": "#/$defs/AVALIACAO" }
+              {
+                "$ref": "#/$defs/PLAN"
+              },
+              {
+                "$ref": "#/$defs/REVISION"
+              },
+              {
+                "$ref": "#/$defs/INVALIDATION"
+              },
+              {
+                "$ref": "#/$defs/EVALUATION"
+              }
             ]
           },
           "minItems": 0
         }
       },
       "required": [
-        "plano_id",
-        "revisao",
-        "vigente",
-        "historico"
+        "plan_id",
+        "revision",
+        "current",
+        "history"
       ],
       "additionalProperties": false
     },
     "calculationPremises": {
       "type": "object",
       "properties": {
-        "entrada": {
+        "entry": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "saida": {
+        "exit": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "saida_adversa": {
+        "adverse_exit": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "quantidade": {
+        "quantity": {
           "anyOf": [
             {
               "type": "integer",
@@ -2063,15 +2729,17 @@
             }
           ]
         },
-        "objetivo": {
+        "objective": {
           "anyOf": [
-            { "$ref": "#/$defs/positive" },
+            {
+              "$ref": "#/$defs/positive"
+            },
             {
               "type": "null"
             }
           ]
         },
-        "selecionada": {
+        "selected": {
           "anyOf": [
             {
               "type": "integer",
@@ -2087,7 +2755,7 @@
       "required": [],
       "additionalProperties": false
     },
-    "CALCULO_SOLICITACAO": {
+    "CALCULATION_REQUEST": {
       "type": "object",
       "properties": {
         "schema": {
@@ -2097,49 +2765,67 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "CALCULO_SOLICITACAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "CALCULATION_REQUEST"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "cenario_id": { "$ref": "#/$defs/id" },
-            "modalidade": {
+            "scenario_id": {
+              "$ref": "#/$defs/id"
+            },
+            "calculation_mode": {
               "enum": [
-                "quantidade",
-                "objetivo",
-                "deslocamento",
-                "risco",
+                "quantity",
+                "objective",
+                "displacement",
+                "risk",
                 "capital"
               ]
             },
-            "entrada": {
+            "entry": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "saida": {
+            "exit": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "saida_adversa": {
+            "adverse_exit": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "quantidade": {
+            "quantity": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2151,15 +2837,17 @@
                 }
               ]
             },
-            "objetivo": {
+            "objective": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "selecionada": {
+            "selected": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2173,13 +2861,15 @@
             }
           },
           "required": [
-            "cenario_id",
-            "modalidade"
+            "scenario_id",
+            "calculation_mode"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -2187,17 +2877,17 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "CALCULO_RESULTADO": {
+    "CALCULATION_RESULT": {
       "type": "object",
       "properties": {
         "schema": {
@@ -2207,48 +2897,76 @@
             "strategos/1.2"
           ]
         },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "CALCULO_RESULTADO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "CALCULATION_RESULT"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "solicitacao_id": { "$ref": "#/$defs/id" },
-            "cenario_id": { "$ref": "#/$defs/id" },
-            "modalidade": {
+            "request_id": {
+              "$ref": "#/$defs/id"
+            },
+            "scenario_id": {
+              "$ref": "#/$defs/id"
+            },
+            "calculation_mode": {
               "enum": [
-                "quantidade",
-                "objetivo",
-                "deslocamento",
-                "risco",
+                "quantity",
+                "objective",
+                "displacement",
+                "risk",
                 "capital"
               ]
             },
-            "versao": { "$ref": "#/$defs/text" },
-            "moeda": { "const": "BRL" },
-            "unidade_preco": { "const": "BRL/acao" },
-            "configuracoes": {
+            "version": {
+              "$ref": "#/$defs/text"
+            },
+            "currency": {
+              "const": "BRL"
+            },
+            "price_unit": {
+              "const": "BRL/share"
+            },
+            "configurations": {
               "type": "array",
-              "items": { "$ref": "#/$defs/id" },
+              "items": {
+                "$ref": "#/$defs/id"
+              },
               "minItems": 0
             },
-            "premissas_utilizadas": { "$ref": "#/$defs/calculationPremises" },
-            "lado": {
+            "premises_used": {
+              "$ref": "#/$defs/calculationPremises"
+            },
+            "side": {
               "enum": [
-                "compra",
-                "venda",
-                "neutro"
+                "buy",
+                "sell",
+                "neutral"
               ]
             },
-            "status": { "$ref": "#/$defs/id" },
-            "motivos": {
+            "status": {
+              "$ref": "#/$defs/id"
+            },
+            "reasons": {
               "type": "array",
-              "items": { "$ref": "#/$defs/text" },
+              "items": {
+                "$ref": "#/$defs/text"
+              },
               "minItems": 0
             },
-            "requerida": {
+            "required": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2260,7 +2978,7 @@
                 }
               ]
             },
-            "admissivel": {
+            "admissible": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2272,7 +2990,7 @@
                 }
               ]
             },
-            "selecionada": {
+            "selected": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2284,7 +3002,7 @@
                 }
               ]
             },
-            "quantidade_risco": {
+            "risk_quantity": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2296,7 +3014,7 @@
                 }
               ]
             },
-            "quantidade_calculada": {
+            "calculated_quantity": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2308,23 +3026,27 @@
                 }
               ]
             },
-            "selecao_status": {
+            "selection_status": {
               "anyOf": [
-                { "$ref": "#/$defs/id" },
+                {
+                  "$ref": "#/$defs/id"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "objetivo_status": {
+            "objective_status": {
               "anyOf": [
-                { "$ref": "#/$defs/id" },
+                {
+                  "$ref": "#/$defs/id"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "bruto": {
+            "gross": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2335,7 +3057,7 @@
                 }
               ]
             },
-            "custos": {
+            "costs": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2346,7 +3068,7 @@
                 }
               ]
             },
-            "apos_custos": {
+            "after_costs": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2357,7 +3079,7 @@
                 }
               ]
             },
-            "provisao": {
+            "provision": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2368,7 +3090,7 @@
                 }
               ]
             },
-            "apos_provisao": {
+            "after_provision": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2379,7 +3101,7 @@
                 }
               ]
             },
-            "perda_estimada": {
+            "estimated_loss": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2390,7 +3112,7 @@
                 }
               ]
             },
-            "deslocamento": {
+            "displacement": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2401,7 +3123,7 @@
                 }
               ]
             },
-            "preco_saida": {
+            "exit_price": {
               "anyOf": [
                 {
                   "type": "string",
@@ -2414,21 +3136,23 @@
             }
           },
           "required": [
-            "solicitacao_id",
-            "cenario_id",
-            "modalidade",
-            "versao",
-            "moeda",
-            "unidade_preco",
-            "configuracoes",
-            "premissas_utilizadas",
+            "request_id",
+            "scenario_id",
+            "calculation_mode",
+            "version",
+            "currency",
+            "price_unit",
+            "configurations",
+            "premises_used",
             "status",
-            "motivos"
+            "reasons"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -2436,30 +3160,44 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "PRIORIZACAO": {
+    "PRIORITIZATION": {
       "type": "object",
       "properties": {
-        "schema": { "const": "strategos/1.1" },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "PRIORIZACAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "schema": {
+          "const": "strategos/1.1"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "PRIORITIZATION"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "ativo": { "$ref": "#/$defs/id" },
-            "prioridade": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "priority": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -2471,11 +3209,13 @@
                 }
               ]
             },
-            "motivo": { "$ref": "#/$defs/text" }
+            "reason": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
-            "ativo",
-            "prioridade"
+            "asset",
+            "priority"
           ],
           "additionalProperties": false
         }
@@ -2483,78 +3223,108 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data"
       ],
       "additionalProperties": false
     },
-    "v12INTENCAO": {
+    "v12INTENT": {
       "type": "object",
       "properties": {
-        "schema": { "const": "strategos/1.2" },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "INTENCAO" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "schema": {
+          "const": "strategos/1.2"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "INTENT"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "ativo": { "$ref": "#/$defs/id" },
-            "lado": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "side": {
               "enum": [
-                "compra",
-                "venda"
+                "buy",
+                "sell"
               ]
             },
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "tipo_ordem": { "const": "limitada" },
-            "preco_limite": { "$ref": "#/$defs/positive" },
-            "cenario_id": { "$ref": "#/$defs/id" },
+            "order_type": {
+              "const": "limit"
+            },
+            "limit_price": {
+              "$ref": "#/$defs/positive"
+            },
+            "scenario_id": {
+              "$ref": "#/$defs/id"
+            },
             "stop": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "alvo": {
+            "target": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "unidade": {
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" },
-            "calculo_id": { "$ref": "#/$defs/id" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "calculation_id": {
+              "$ref": "#/$defs/id"
+            }
           },
           "required": [
-            "ativo",
-            "lado",
-            "quantidade",
-            "tipo_ordem",
-            "unidade",
-            "cenario_id",
-            "preco_limite"
+            "asset",
+            "side",
+            "quantity",
+            "order_type",
+            "unit",
+            "scenario_id",
+            "limit_price"
           ],
           "additionalProperties": false
         },
-        "plano_id": { "$ref": "#/$defs/id" },
-        "revisao_base": {
+        "plan_id": {
+          "$ref": "#/$defs/id"
+        },
+        "base_revision": {
           "type": "integer",
           "minimum": 1
         }
@@ -2562,106 +3332,134 @@
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "plano_id",
-        "revisao_base"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "plan_id",
+        "base_revision"
       ],
       "additionalProperties": false
     },
-    "v12ORDEM": {
+    "v12ORDER": {
       "type": "object",
       "properties": {
-        "schema": { "const": "strategos/1.2" },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "ORDEM" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "schema": {
+          "const": "strategos/1.2"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "ORDER"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "acao": {
+            "action": {
               "enum": [
-                "registrar",
-                "alterar",
-                "cancelar",
-                "solicitar_cancelamento"
+                "register",
+                "amend",
+                "cancel",
+                "request_cancel"
               ]
             },
-            "ativo": { "$ref": "#/$defs/id" },
-            "lado": {
+            "asset": {
+              "$ref": "#/$defs/id"
+            },
+            "side": {
               "enum": [
-                "compra",
-                "venda"
+                "buy",
+                "sell"
               ]
             },
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "preco_limite": { "$ref": "#/$defs/positive" },
-            "unidade": {
+            "limit_price": {
+              "$ref": "#/$defs/positive"
+            },
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "declaracao_operador": { "$ref": "#/$defs/text" },
-            "notas": { "$ref": "#/$defs/text" },
-            "horario": { "$ref": "#/$defs/time" },
-            "posicao_id": { "$ref": "#/$defs/id" },
-            "operacao_id": { "$ref": "#/$defs/id" },
-            "intencao_id": { "$ref": "#/$defs/id" },
-            "efeito_posicao": {
+            "operator_declaration": {
+              "$ref": "#/$defs/text"
+            },
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "timestamp": {
+              "$ref": "#/$defs/time"
+            },
+            "position_id": {
+              "$ref": "#/$defs/id"
+            },
+            "operation_id": {
+              "$ref": "#/$defs/id"
+            },
+            "intent_id": {
+              "$ref": "#/$defs/id"
+            },
+            "position_effect": {
               "enum": [
-                "abrir",
-                "aumentar",
-                "reduzir"
+                "open",
+                "increase",
+                "reduce"
               ]
             }
           },
           "required": [
-            "acao",
-            "declaracao_operador",
-            "horario"
+            "action",
+            "operator_declaration",
+            "timestamp"
           ],
           "additionalProperties": false,
           "allOf": [
             {
               "if": {
                 "properties": {
-                  "acao": {
+                  "action": {
                     "enum": [
-                      "registrar"
+                      "register"
                     ]
                   }
                 }
               },
               "then": {
                 "required": [
-                  "ativo",
-                  "lado",
-                  "quantidade",
-                  "preco_limite",
-                  "unidade",
-                  "posicao_id",
-                  "operacao_id",
-                  "efeito_posicao"
+                  "asset",
+                  "side",
+                  "quantity",
+                  "limit_price",
+                  "unit",
+                  "position_id",
+                  "operation_id",
+                  "position_effect"
                 ]
               }
             },
             {
               "if": {
                 "properties": {
-                  "acao": {
+                  "action": {
                     "enum": [
-                      "alterar",
-                      "cancelar",
-                      "solicitar_cancelamento"
+                      "amend",
+                      "cancel",
+                      "request_cancel"
                     ]
                   }
                 }
@@ -2671,32 +3469,32 @@
                   "anyOf": [
                     {
                       "required": [
-                        "ativo"
+                        "asset"
                       ]
                     },
                     {
                       "required": [
-                        "lado"
+                        "side"
                       ]
                     },
                     {
                       "required": [
-                        "posicao_id"
+                        "position_id"
                       ]
                     },
                     {
                       "required": [
-                        "operacao_id"
+                        "operation_id"
                       ]
                     },
                     {
                       "required": [
-                        "efeito_posicao"
+                        "position_effect"
                       ]
                     },
                     {
                       "required": [
-                        "intencao_id"
+                        "intent_id"
                       ]
                     }
                   ]
@@ -2706,9 +3504,9 @@
             {
               "if": {
                 "properties": {
-                  "acao": {
+                  "action": {
                     "enum": [
-                      "alterar"
+                      "amend"
                     ]
                   }
                 }
@@ -2717,12 +3515,12 @@
                 "anyOf": [
                   {
                     "required": [
-                      "quantidade"
+                      "quantity"
                     ]
                   },
                   {
                     "required": [
-                      "preco_limite"
+                      "limit_price"
                     ]
                   }
                 ]
@@ -2731,10 +3529,10 @@
             {
               "if": {
                 "properties": {
-                  "acao": {
+                  "action": {
                     "enum": [
-                      "cancelar",
-                      "solicitar_cancelamento"
+                      "cancel",
+                      "request_cancel"
                     ]
                   }
                 }
@@ -2744,12 +3542,12 @@
                   "anyOf": [
                     {
                       "required": [
-                        "quantidade"
+                        "quantity"
                       ]
                     },
                     {
                       "required": [
-                        "preco_limite"
+                        "limit_price"
                       ]
                     }
                   ]
@@ -2758,154 +3556,210 @@
             }
           ]
         },
-        "ordem_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "order_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "ordem_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "order_id"
       ],
       "additionalProperties": false
     },
     "v12FILL": {
       "type": "object",
       "properties": {
-        "schema": { "const": "strategos/1.2" },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "FILL" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "schema": {
+          "const": "strategos/1.2"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "FILL"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "fill_id": { "$ref": "#/$defs/id" },
-            "quantidade": {
+            "fill_id": {
+              "$ref": "#/$defs/id"
+            },
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "preco": {
+            "price": {
               "anyOf": [
-                { "$ref": "#/$defs/positive" },
+                {
+                  "$ref": "#/$defs/positive"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "unidade": {
+            "unit": {
               "enum": [
-                "BRL/acao"
+                "BRL/share"
               ]
             },
-            "horario": { "$ref": "#/$defs/time" },
-            "custos": {
+            "timestamp": {
+              "$ref": "#/$defs/time"
+            },
+            "costs": {
               "anyOf": [
-                { "$ref": "#/$defs/decimal" },
+                {
+                  "$ref": "#/$defs/decimal"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "moeda": {
+            "currency": {
               "enum": [
                 "BRL"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            }
           },
           "required": [
             "fill_id",
-            "quantidade",
-            "preco",
-            "unidade",
-            "horario"
+            "quantity",
+            "price",
+            "unit",
+            "timestamp"
           ],
           "additionalProperties": false
         },
-        "ordem_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "order_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "ordem_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "order_id"
       ],
       "additionalProperties": false
     },
-    "v12ENCERRAMENTO_PL": {
+    "v12CLOSE_PNL": {
       "type": "object",
       "properties": {
-        "schema": { "const": "strategos/1.2" },
-        "id": { "$ref": "#/$defs/id" },
-        "tipo": { "const": "ENCERRAMENTO_PL" },
-        "sessao": { "$ref": "#/$defs/id" },
-        "criado_em": { "$ref": "#/$defs/time" },
-        "origem": { "$ref": "#/$defs/id" },
-        "dados": {
+        "schema": {
+          "const": "strategos/1.2"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "CLOSE_PNL"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "origin": {
+          "$ref": "#/$defs/id"
+        },
+        "data": {
           "type": "object",
           "properties": {
-            "quantidade": {
+            "quantity": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000000000
             },
-            "pl": { "$ref": "#/$defs/decimal" },
+            "pnl": {
+              "$ref": "#/$defs/decimal"
+            },
             "base": {
               "enum": [
-                "bruto",
-                "apos_custos"
+                "gross",
+                "after_costs"
               ]
             },
-            "horario": { "$ref": "#/$defs/time" },
-            "custos": {
+            "timestamp": {
+              "$ref": "#/$defs/time"
+            },
+            "costs": {
               "anyOf": [
-                { "$ref": "#/$defs/decimal" },
+                {
+                  "$ref": "#/$defs/decimal"
+                },
                 {
                   "type": "null"
                 }
               ]
             },
-            "moeda": {
+            "currency": {
               "enum": [
                 "BRL"
               ]
             },
-            "notas": { "$ref": "#/$defs/text" },
-            "fill_id": { "$ref": "#/$defs/id" }
+            "notes": {
+              "$ref": "#/$defs/text"
+            },
+            "fill_id": {
+              "$ref": "#/$defs/id"
+            }
           },
           "required": [
-            "quantidade",
-            "pl",
+            "quantity",
+            "pnl",
             "base",
-            "horario",
-            "moeda"
+            "timestamp",
+            "currency"
           ],
           "additionalProperties": false
         },
-        "posicao_id": { "$ref": "#/$defs/id" },
-        "corrige": { "$ref": "#/$defs/id" }
+        "position_id": {
+          "$ref": "#/$defs/id"
+        },
+        "corrects": {
+          "$ref": "#/$defs/id"
+        }
       },
       "required": [
         "schema",
         "id",
-        "tipo",
-        "sessao",
-        "criado_em",
-        "origem",
-        "dados",
-        "posicao_id"
+        "type",
+        "session",
+        "created_at",
+        "origin",
+        "data",
+        "position_id"
       ],
       "additionalProperties": false
     }

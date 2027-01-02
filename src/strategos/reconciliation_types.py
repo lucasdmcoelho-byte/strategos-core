@@ -33,12 +33,13 @@ def _decimal_ratio(ratio: Fraction | None) -> Decimal | None:
     with localcontext(CONTEXT):
         return Decimal(ratio.numerator) / Decimal(ratio.denominator)
 
-def _validate_record(record: Movement | Charge | Report) -> None:
+def _validate_record(record: Movement | Charge | Report | Reversal) -> None:
     _label(record.id, 'id')
     _require(isinstance(record.key, PositionKey) and isinstance(record.stamp, Stamp),
              'INVALID_INPUT', 'key, stamp')
-    if record.supersedes is not None:
-        _label(record.supersedes, 'supersedes')
+    supersedes = getattr(record, 'supersedes', None)
+    if supersedes is not None:
+        _label(supersedes, 'supersedes')
 
 class MovementKind(Enum):
     ENTRY = 'ENTRY'
@@ -78,6 +79,20 @@ class PositionKey:
         for value in (self.account, self.position, self.operation):
             _label(value, 'position key')
         _require(type(self.side) is int and self.side in (-1, 1), 'INVALID_INPUT', 'side')
+
+@dataclass(frozen=True)
+class Reversal:
+    id: str
+    target_id: str
+    key: PositionKey
+    stamp: Stamp
+    reason: str
+
+    def __post_init__(self) -> None:
+        _validate_record(self)
+        _label(self.target_id, 'target_id')
+        _label(self.reason, 'reason')
+        _require(self.stamp.reconciled_at is not None, 'REVERSAL_WITHOUT_RECONCILIATION', self.id)
 
 @dataclass(frozen=True)
 class Movement:
@@ -173,6 +188,8 @@ class Report:
         _require(isinstance(self.base, ResultBase), 'INVALID_INPUT', 'base')
         _label(self.source, 'source')
 
+JournalRecord = Movement | Charge | Report | Reversal
+
 @dataclass(frozen=True)
 class ChargeView:
     record: Charge
@@ -229,7 +246,7 @@ class Adjustment:
 class Reconciliation:
     account: str
     as_of: datetime
-    history: tuple[Movement | Charge | Report, ...]
+    history: tuple[JournalRecord, ...]
     positions: tuple[Position, ...]
     outcomes: tuple[Outcome, ...]
     charges: tuple[ChargeView, ...]

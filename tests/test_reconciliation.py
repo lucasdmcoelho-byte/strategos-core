@@ -7,7 +7,7 @@ from fractions import Fraction
 import unittest
 
 from strategos.reconciliation import (
-    Charge, CostComponent, Journal, Movement, MovementKind, PositionKey, Report, ResultBase,
+    Charge, CostComponent, Journal, Movement, MovementKind, PositionKey, Report, Reversal, ResultBase,
     Stamp, normalize_charge,
 )
 from strategos.treasury import (
@@ -49,6 +49,9 @@ def charge(identifier, for_id, amount, *, minute=1, key=LONG, late=0, reconciled
 def report(identifier, for_id, qty, amount, *, minute=10, key=LONG, reconciled=True):
     return Report(identifier, for_id, key, stamp(minute, reconciled=reconciled), qty,
                   D(amount), ResultBase.NET, 'source-informada')
+
+def reversal(record, identifier, minute):
+    return Reversal(identifier, record.id, record.key, stamp(minute, late=2), 'correction')
 
 
 def project(*records, as_of=AS_OF):
@@ -102,12 +105,19 @@ class CostTests(unittest.TestCase):
         self.assertEqual([row.entry_cost for row in new.outcomes], [D('.34'), D('.34')])
         self.assertEqual(new.positions[0].book_cost, D('.34'))
         self.assertEqual(new.adjustments_since(prior)[0].competence, DAY)
-        correction = replace(base, id='correcao', stamp=stamp(1, late=2), supersedes=base.id,
+        storno_r2 = reversal(r2, 'storno-r2', 4)
+        storno_r1 = reversal(r1, 'storno-r1', 5)
+        storno_base = reversal(base, 'storno-base', 6)
+        correction = replace(base, id='correcao', stamp=stamp(7, late=2), supersedes=None,
                              components=(CostComponent('primary', 'source-custo', D('.97')),))
-        corrected = updated.append(correction).snapshot('conta', as_of=AS_OF + timedelta(hours=1))
+        corrected = updated.append(storno_r2, storno_r1, storno_base, correction,
+                                   replace(r1, id='r1-corrigido', stamp=stamp(8, late=2), supersedes=None),
+                                   replace(r2, id='r2-corrigido', stamp=stamp(9, late=2), supersedes=None)
+                                   ).snapshot('conta', as_of=AS_OF + timedelta(days=3))
         self.assertEqual([row.entry_cost for row in corrected.outcomes], [D('.33'), D('.33')])
         self.assertEqual(corrected.positions[0].book_cost, D('.33'))
         self.assertIn(base, corrected.history)
+        self.assertIn(storno_base, corrected.history)
         self.assertIn(correction, corrected.history)
         self.assertEqual(sum(row.delta_net for row in corrected.adjustments_since(new)), D('.02'))
         closed = initial.append(movement('r3', 4, 1, '11', close=True), late).snapshot('conta', as_of=AS_OF)

@@ -19,7 +19,7 @@ from strategos.treasury_store import (
     BlockedAuthorization, ExternalLimit, Fact, FactKind, FinancialStore, Terms, backup, restore,
 )
 from strategos.tax_provision import TaxPolicy
-from strategos.reconciliation import Stamp
+from strategos.reconciliation import Reversal, Stamp
 from test_reconciliation import movement, report, stamp
 from test_treasury_domain import NOW, NEXT, evidence, settings
 
@@ -333,12 +333,23 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(first.provision(policy.month).net, D(-20))
         with self.store() as db:
             self.assertEqual(db.view(ACCOUNT), first)
-            corrected = replace(reduction, id='correcao', price=D('8.80'), supersedes='perda',
-                                stamp=stamp(2, late=1))
-            db.reconcile('ajuste', ACCOUNT, corrected)
+            direct_correction = replace(reduction, id='correcao-direta', price=D('8.80'),
+                                        supersedes=reduction.id, stamp=stamp(2, late=1))
+            with self.assertRaisesRegex(TreasuryError, 'CLOSED_RECORD_REQUIRES_REVERSAL'):
+                db.reconcile('ajuste-sem-estorno', ACCOUNT, direct_correction)
+            reversal = Reversal('estorno-perda', reduction.id, reduction.key,
+                                stamp(2, late=1), 'corrected-result')
+            corrected = replace(reduction, id='correcao', price=D('8.80'), supersedes=None,
+                                stamp=stamp(3, late=1))
+            db.reconcile('ajuste', ACCOUNT, reversal, corrected)
             state = db.view(ACCOUNT)
             self.assertEqual(state.financial.risk.consumed, D(0))
             self.assertEqual(state.provision(policy.month).net, D(-12))
+            self.assertIn(reduction, state.reconciliation.history)
+            self.assertIn(reversal, state.reconciliation.history)
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT), state)
+            self.assertTrue(db.replay(ACCOUNT)[2])
             self.assertEqual(db.view(ACCOUNT, version=first.version).provision(policy.month).net, D(-20))
 
     def test_live_losses_survive_restart_and_unreconciled_loss_blocks_commitment(self):

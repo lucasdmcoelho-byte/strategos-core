@@ -13,6 +13,7 @@ from strategos.operations import Operations
 from strategos.tax_provision import TaxPolicy
 from strategos.treasury import Allocation, MoneyObservation, TreasuryError
 from strategos.tariff_profile import PROFILE
+from strategos.reconciliation import Reversal
 from strategos.treasury_integration import IntegratedTreasury, Pricing, PriceCase
 from test_treasury_domain import NOW, evidence, settings
 
@@ -175,6 +176,8 @@ class IntegrationTests(unittest.TestCase):
             self.assertTrue(self.apply(app, self.fill('ordem', 'f1', 20, '10')).applied)
             app.settle('conciliar-entry', 'f1', costs_complete=True, confirmed=True)
             self.assertNotIn('f1', app.summary().pending)
+            with self.assertRaisesRegex(TreasuryError, 'NO_RECONCILIATION_CHANGES'):
+                app.settle('conciliar-entry-noop', 'f1', costs_complete=True, confirmed=True)
             for action in ('request_cancel', 'cancel'):
                 self.now += timedelta(minutes=1)
                 cancel = self.message('ORDER', action, dict(action=action, timestamp=self.now.isoformat(),
@@ -242,6 +245,8 @@ class IntegrationTests(unittest.TestCase):
             correction = self.message('CLOSE_PNL', 'corrigido', {**data, 'pnl': '-3'},
                                       position_id='posicao', corrects='relato')
             self.assertTrue(self.apply(app, correction).applied)
+            self.assertTrue(any(isinstance(row, Reversal)
+                                for row in app.summary().financial.reconciliation.history))
             self.assertIsNone(app.summary().net)
             app.settle('reconciliar', 'corrigido', costs_complete=False, report_id='corrigido', confirmed=True)
             final = app.summary()
@@ -293,6 +298,8 @@ class IntegrationTests(unittest.TestCase):
             corrected = self.message('FILL', 'corrigida', {**reduction['data'], 'price': '9.5'},
                                      order_id='exit', corrects='reducao')
             self.assertTrue(self.apply(app, corrected).applied)
+            self.assertTrue(any(isinstance(row, Reversal)
+                                for row in app.summary().financial.reconciliation.history))
             self.assertIn('corrigida', app.summary().pending)
             app.settle('conferir', 'corrigida', costs_complete=True, confirmed=True)
             result = app.summary()

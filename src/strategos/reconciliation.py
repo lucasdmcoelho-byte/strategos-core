@@ -17,9 +17,11 @@ from .reconciliation_types import (
     Position as Position,
     PositionKey as PositionKey,
     Reconciliation as Reconciliation,
+    Reversal as Reversal,
     Report as Report,
     ResultBase as ResultBase,
     Stamp as Stamp,
+    JournalRecord as JournalRecord,
     _cents as _cents,
     _decimal_ratio as _decimal_ratio,
     _quantity as _quantity,
@@ -70,16 +72,45 @@ def _check_revision(record: Movement | Charge | Report, prior: Movement | Charge
                  'INCOHERENT_CORRECTION', record.id)
 
 
-def _effective(history: tuple[Movement | Charge | Report, ...]) -> tuple[Movement | Charge | Report, ...]:
+def _effective(history: tuple[JournalRecord, ...]) -> tuple[Movement | Charge | Report, ...]:
     active: dict[tuple[str, str], tuple[int, Movement | Charge | Report]] = {}
     identities: set[tuple[str, type[object], str | None]] = set()
     components: set[tuple[str, str, str]] = set()
     seen: set[tuple[str, str]] = set()
     for index, record in enumerate(history):
-        _require(isinstance(record, (Movement, Charge, Report)), 'INVALID_INPUT', 'record')
+        _require(isinstance(record, (Movement, Charge, Report, Reversal)), 'INVALID_INPUT', 'record')
         key = (record.key.account, record.id)
         _require(key not in seen, 'DUPLICATE_IDENTITY', record.id)
         seen.add(key)
+        if isinstance(record, Reversal):
+            target_key = (record.key.account, record.target_id)
+            _require(target_key in active, 'REVERSAL_WITHOUT_CURRENT_TARGET', record.id)
+            target_index, target = active[target_key]
+            _require(target.key == record.key and target.stamp.reconciled_at is not None,
+                     'REVERSAL_REQUIRES_CLOSED_RECORD', record.id)
+            _require(_utc(record.stamp.applied_at) >= _utc(target.stamp.applied_at),
+                     'REVERSAL_PRECEDES_TARGET', record.id)
+            later_movements = {
+                item.economic_id for active_index, item in active.values()
+                if isinstance(item, Movement) and item.key.position == target.key.position
+                and active_index > target_index
+            }
+            related_movements = set(later_movements)
+            if isinstance(target, Movement):
+                related_movements.add(target.economic_id)
+            dependent = isinstance(target, (Movement, Charge)) and (
+                bool(later_movements) or any(
+                    active_index > target_index
+                    and ((isinstance(item, Charge) and item.movement_id in related_movements)
+                         or (isinstance(item, Report) and item.reduction_id in related_movements))
+                    for active_index, item in active.values()
+                )
+            )
+            _require(not dependent, 'DEPENDENT_POSTINGS_REQUIRE_REVERSAL', record.id)
+            active.pop(target_key)
+            identities.discard((target.key.account, type(target), _economic_id(target)))
+            components -= _source_components(target)
+            continue
         if record.supersedes is not None:
             prior_key = (record.key.account, record.supersedes)
             _require(prior_key in active, 'CORRECTION_WITHOUT_CURRENT_PREDECESSOR', record.id)
@@ -217,7 +248,7 @@ def _outcome(event: Movement, position: _Position | None, fee: Decimal, complete
                    recognized, status, event.eligible, tuple(reasons))
 
 
-def _project(account: str, as_of: datetime, history: tuple[Movement | Charge | Report, ...], effective: tuple[Movement | Charge | Report, ...]) -> Reconciliation:
+def _project(account: str, as_of: datetime, history: tuple[JournalRecord, ...], effective: tuple[Movement | Charge | Report, ...]) -> Reconciliation:
     movements = {event.economic_id: event for event in effective if isinstance(event, Movement)}
     openings: dict[str, _Position] = {}
     reports: dict[str, Report] = {}
@@ -294,21 +325,28 @@ def _project(account: str, as_of: datetime, history: tuple[Movement | Charge | R
 
 @dataclass(frozen=True)
 class Journal:
-    records: tuple[Movement | Charge | Report, ...] = ()
+    records: tuple[JournalRecord, ...] = ()
 
     def __post_init__(self) -> None:
         _require(type(self.records) is tuple, 'INVALID_INPUT', 'records')
         _effective(self.records)
 
-    def append(self, *records: Movement | Charge | Report) -> Journal:
+    def append(self, *records: JournalRecord, allow_legacy: bool = False) -> Journal:
         previous = {(item.key.account, item.id): item for item in self.records}
-        additional = []
+        additional: list[JournalRecord] = []
         for record in records:
-            _require(isinstance(record, (Movement, Charge, Report)), 'INVALID_INPUT', 'record')
+            _require(isinstance(record, (Movement, Charge, Report, Reversal)), 'INVALID_INPUT', 'record')
             key = (record.key.account, record.id)
             if key in previous:
                 _require(record == previous[key], 'EVENT_CONFLICT', record.id)
                 continue
+            supersedes = getattr(record, 'supersedes', None)
+            if supersedes is not None and not allow_legacy:
+                active = {(item.key.account, item.id): item
+                          for item in _effective((*self.records, *additional))}
+                prior = active.get((record.key.account, supersedes))
+                _require(prior is None or prior.stamp.reconciled_at is None,
+                         'CLOSED_RECORD_REQUIRES_REVERSAL', record.id)
             previous[key] = record
             additional.append(record)
         return Journal((*self.records, *additional))

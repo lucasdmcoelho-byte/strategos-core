@@ -21,10 +21,12 @@ from .reconciliation import (
     Charge as Charge,
     CostComponent as CostComponent,
     Journal as Journal,
+    JournalRecord as JournalRecord,
     Movement as Movement,
     MovementKind as MovementKind,
     PositionKey as PositionKey,
     Reconciliation as Reconciliation,
+    Reversal as Reversal,
     Report as Report,
     ResultBase as ResultBase,
     Stamp as Stamp,
@@ -285,7 +287,7 @@ class _State:
                 for record in data:
                     _require(record.key.account == self.account and _utc(record.stamp.applied_at) <= _utc(at),
                              'RECORD_OUT_OF_SCOPE', record.id)
-                self.journal = self.journal.append(*data)
+                self.journal = self.journal.append(*data, allow_legacy=True)
             elif kind == 'blocked':
                 return
             elif kind == 'policy':
@@ -569,6 +571,9 @@ class FinancialStore:
                 self._read(account, version)
                 return version
             state, latest, previous, last_at = self._read(account)
+            if kind == 'journal':
+                assert isinstance(data, tuple)
+                state.journal.append(*data)
             now = self._clock()
             _instant(now, 'clock')
             at = _utc(now)
@@ -654,8 +659,8 @@ class FinancialStore:
         return self._append(account, fact.id, 'external',
                             (Terms(identifier, asset, operation_id, fact.quantity, _ZERO), fact))
 
-    def reconcile(self, command: str, account: str, *records: Movement | Charge | Report) -> int | BlockedAuthorization:
-        _require(bool(records) and all(isinstance(row, (Movement, Charge, Report)) for row in records),
+    def reconcile(self, command: str, account: str, *records: JournalRecord) -> int | BlockedAuthorization:
+        _require(bool(records) and all(isinstance(row, (Movement, Charge, Report, Reversal)) for row in records),
                  'INVALID_INPUT', 'records')
         return self._append(account, command, 'journal', records)
 

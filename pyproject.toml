@@ -16,7 +16,7 @@ dependencies = []
 where = ["src"]
 
 [tool.setuptools.package-data]
-strategos = ["*.json"]
+strategos = ["*.json", "*.html"]
 
 [project.optional-dependencies]
 dev = ["mypy>=1.14"]

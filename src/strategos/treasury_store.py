@@ -1,4 +1,6 @@
 """Financial journal and atomic commitment authorization, independent of the UI."""
+from .data_access import run_query as run_query, run_query_many as run_query_many
+
 
 from contextlib import closing, contextmanager
 from copy import deepcopy as deepcopy_state
@@ -13,164 +15,47 @@ from pathlib import Path
 import sqlite3
 from zoneinfo import ZoneInfo
 
-from . import CONTEXT
+from .codec import _dump as _dump, _read_wire as _read_wire, _wire as _wire
 from .reconciliation import (
     Charge, CostComponent, Journal, Movement, MovementKind, PositionKey, Reconciliation, Report, ResultBase, Stamp,
 )
-from .tax_provision import TaxEvidence, TaxPolicy, project_month
+from .settings import CONTEXT as CONTEXT, FINANCIAL_APP_ID as FINANCIAL_APP_ID, FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION, ZERO as ZERO
+from .store_types import (
+    BlockedAuthorization, CommitmentView, ExternalLimit, Fact, FactKind, FinancialView, Terms, _known, _quantity,
+)
+from .tax_provision import TaxEvidence as TaxEvidence, TaxPolicy as TaxPolicy, project_month as project_month
 from .treasury import (
     Allocation, Commitment, Coverage, Evidence, MarginBasis, MarginObservation, MoneyObservation,
-    SessionBook, SessionConfig, TreasurySnapshot, Verification, ZERO, _instant, _label, _require,
-    _utc, project,
+    RiskDataState, SessionBook, SessionConfig, TreasurySnapshot, Verification, _instant, _label, _require,
+    _utc, project, risk_data_state,
 )
 
 
-@dataclass(frozen=True)
-class BlockedAuthorization:
-    version: int
-    risk_data: object
-    reason: str
 
 
-_APP_ID = 0x53544631
-_VERSION = 2
+_APP_ID = FINANCIAL_APP_ID
+_VERSION = FINANCIAL_SCHEMA_VERSION
 _ZERO = Allocation(ZERO, ZERO, ZERO)
 _UNKNOWN = Allocation(None, None, None)
 _ATTRS = ('risk', 'margin', 'exposure')
 
 
-def _quantity(value, minimum=1):
-    _require(type(value) is int and minimum <= value <= 10**12, 'INVALID_QUANTITY', str(value))
 
 
-def _known(allocation):
-    return all(getattr(allocation, name) is not None for name in _ATTRS)
 
 
-@dataclass(frozen=True)
-class Terms:
-    id: str
-    asset: str
-    operation_id: str
-    quantity: int
-    allocation: Allocation
-
-    def __post_init__(self):
-        for name in ('id', 'asset', 'operation_id'):
-            _label(getattr(self, name), name)
-        _quantity(self.quantity)
-        _require(isinstance(self.allocation, Allocation) and _known(self.allocation),
-                 'ADMISSIBILITY_UNDETERMINED', 'Commitment allocation missing.')
 
 
-@dataclass(frozen=True)
-class ExternalLimit:
-    """A quantity ceiling attested by the trusted local caller for this scope."""
-
-    account: str
-    asset: str
-    maximum_quantity: int
-    evidence: Evidence
-
-    def __post_init__(self):
-        _label(self.account, 'account')
-        _label(self.asset, 'asset')
-        _quantity(self.maximum_quantity, minimum=0)
-        _require(isinstance(self.evidence, Evidence), 'INVALID_INPUT', 'evidence')
 
 
-class FactKind(Enum):
-    REQUEST_CANCEL = 'CANCEL_REQUEST'
-    CANCEL = 'CANCEL_CONFIRMED'
-    FILL = 'FILL'
-    EXIT = 'EXIT'
 
 
-@dataclass(frozen=True)
-class Fact:
-    id: str
-    commitment_id: str
-    kind: FactKind
-    occurred_at: datetime
-    quantity: int = 0
-    transferred: Allocation | None = None
-    actual: Allocation | None = None
-    supersedes: str | None = None
-    competence: date | None = None
-    discovered_at: datetime | None = None
-
-    def __post_init__(self):
-        _label(self.id, 'id')
-        _label(self.commitment_id, 'commitment_id')
-        _instant(self.occurred_at, 'occurred_at')
-        _require(self.competence is None or type(self.competence) is date, 'INVALID_INPUT', 'competence')
-        if self.discovered_at is not None:
-            _instant(self.discovered_at, 'discovered_at')
-            _require(_utc(self.discovered_at) >= _utc(self.occurred_at), 'INVALID_TIMESTAMP', self.id)
-        _require(isinstance(self.kind, FactKind), 'INVALID_INPUT', 'kind')
-        if self.supersedes is not None:
-            _label(self.supersedes, 'supersedes')
-        if self.kind in (FactKind.FILL, FactKind.EXIT):
-            _quantity(self.quantity)
-        else:
-            _require(type(self.quantity) is int and self.quantity == 0 and self.actual is None,
-                     'INVALID_INPUT', 'Cancellation does not contain executed quantity.')
-        for value in (self.actual, self.transferred):
-            _require(value is None or isinstance(value, Allocation), 'INVALID_INPUT', 'allocation')
-        _require(self.kind is FactKind.FILL or self.transferred is None,
-                 'INVALID_INPUT', 'Transfer is exclusive to FILL.')
 
 
-_RECORDS = {cls.__name__: cls for cls in (
-    Allocation, Coverage, Evidence, MarginObservation, MoneyObservation, SessionConfig, Terms,
-    ExternalLimit, Fact, Stamp, PositionKey, Movement, CostComponent, Charge, Report, TaxEvidence, TaxPolicy,
-)}
-_ENUMS = {cls.__name__: cls for cls in (MarginBasis, Verification, FactKind, MovementKind, ResultBase)}
 
 
-def _wire(value):
-    if isinstance(value, tuple):
-        return [_wire(item) for item in value]
-    if is_dataclass(value):
-        return {'type': type(value).__name__, 'value': {field.name: _wire(getattr(value, field.name))
-                                                        for field in fields(value)}}
-    if isinstance(value, ZoneInfo):
-        return {'type': 'ZoneInfo', 'value': value.key}
-    if isinstance(value, timezone):
-        offset = value.utcoffset(None)
-        micros = ((offset.days * 86400 + offset.seconds) * 10**6 + offset.microseconds)
-        return {'type': 'timezone', 'value': micros}
-    if isinstance(value, Enum):
-        return {'type': type(value).__name__, 'value': value.value}
-    if isinstance(value, (datetime, date)):
-        return {'type': type(value).__name__, 'value': value.isoformat()}
-    if isinstance(value, Decimal):
-        return {'type': 'Decimal', 'value': str(value)}
-    if isinstance(value, Fraction):
-        return {'type': 'Fraction', 'value': [value.numerator, value.denominator]}
-    return value
 
 
-def _read_wire(value):
-    if isinstance(value, list):
-        return tuple(_read_wire(item) for item in value)
-    if not isinstance(value, dict):
-        return value
-    tag, content = value['type'], value['value']
-    if tag in _RECORDS:
-        return _RECORDS[tag](**{key: _read_wire(item) for key, item in content.items()})
-    if tag == 'timezone':
-        return timezone(timedelta(microseconds=content))
-    if tag == 'Fraction':
-        return Fraction(*content)
-    return {
-        **_ENUMS, 'ZoneInfo': ZoneInfo, 'datetime': datetime.fromisoformat,
-        'date': date.fromisoformat, 'Decimal': Decimal,
-    }[tag](content)
-
-
-def _dump(value):
-    return json.dumps(_wire(value), ensure_ascii=True, separators=(',', ':'), sort_keys=True)
 
 
 def _allocation_math(first, second, *, subtract=False):
@@ -189,20 +74,6 @@ def _fits(available, request):
     )
 
 
-@dataclass(frozen=True)
-class CommitmentView:
-    id: str
-    asset: str
-    operation_id: str
-    original_quantity: int
-    selected_quantity: int
-    pending_quantity: int
-    open_quantity: int
-    pending: Allocation
-    opened: Allocation
-    cancellation_requested: bool
-    cancelled: bool
-    violations: tuple[str, ...]
 
 
 class _Timeline:
@@ -300,21 +171,6 @@ class _Timeline:
         self.fact_order[fact.id] = sequence
 
 
-@dataclass(frozen=True)
-class FinancialView:
-    account: str
-    version: int
-    financial: TreasurySnapshot
-    commitments: tuple[CommitmentView, ...]
-    journal: Journal
-    policies: tuple[TaxPolicy, ...]
-    margin_reference: MarginObservation
-    reconciliation: Reconciliation
-
-    def provision(self, month):
-        selected = next((policy for policy in self.policies if policy.month == month), None)
-        _require(selected is not None, 'MISSING_TAX_POLICY', str(month))
-        return project_month(self.reconciliation, selected)
 
 
 class _State:
@@ -463,28 +319,19 @@ class _State:
 
 
 def _create_financial_tables(db):
-    db.execute("""CREATE TABLE events (
-            account TEXT NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
-            command_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, applied_at TEXT NOT NULL,
-            digest TEXT NOT NULL, actor TEXT NOT NULL, previous_state TEXT, new_state TEXT,
-            PRIMARY KEY(account,version), UNIQUE(account,command_id)
-        )""")
-    db.execute("""CREATE TABLE checkpoints (
-            account TEXT NOT NULL, version INTEGER NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL,
-            PRIMARY KEY(account,version),
-            FOREIGN KEY(account,version) REFERENCES events(account,version)
-        )""")
+    run_query(db, 'create_events')
+    run_query(db, 'create_checkpoints')
 
 
 def _schema(db, *, create=False):
-    version = db.execute('PRAGMA user_version').fetchone()[0]
-    identity = db.execute('PRAGMA application_id').fetchone()[0]
+    version = run_query(db, 'pragma_user_version').fetchone()[0]
+    identity = run_query(db, 'pragma_application_id').fetchone()[0]
     if create and version == 0 and identity == 0:
-        _require(db.execute('SELECT 1 FROM sqlite_schema LIMIT 1').fetchone() is None,
+        _require(run_query(db, 'select_sqlite_schema_4').fetchone() is None,
                  'INCOMPATIBLE_DATABASE', 'Only an empty financial database can be initialized.')
         _create_financial_tables(db)
-        db.execute(f'PRAGMA application_id = {_APP_ID}')
-        db.execute(f'PRAGMA user_version = {_VERSION}')
+        run_query(db, 'pragma_application_id_1398031921')
+        run_query(db, 'pragma_user_version_2')
     else:
         _require(identity == _APP_ID and version == _VERSION,
                  'INCOMPATIBLE_DATABASE', f'Identity {identity}, version {version}.')
@@ -506,8 +353,8 @@ def _copy_database(source, destination):
             with closing(sqlite3.connect(destination)) as target:
                 original.backup(target)
                 _schema(target)
-                _require(target.execute('PRAGMA quick_check').fetchone() == ('ok',)
-                         and target.execute('PRAGMA foreign_key_check').fetchone() is None,
+                _require(run_query(target, 'pragma_quick_check').fetchone() == ('ok',)
+                         and run_query(target, 'pragma_foreign_key_check').fetchone() is None,
                          'INCONSISTENT_DATABASE', str(destination))
         except BaseException:
             destination.unlink()
@@ -531,12 +378,10 @@ class FinancialStore:
         self._db = sqlite3.connect(path, timeout=15)
         self._embedded = False
         try:
-            self._db.execute('PRAGMA foreign_keys = ON')
+            run_query(self._db, 'pragma_foreign_keys_on')
             with self._db:
-                self._db.execute('BEGIN IMMEDIATE')
-                _require(self._db.execute(
-                    "SELECT 1 FROM sqlite_schema WHERE name='integration_accounts'"
-                ).fetchone() is None, 'INTEGRATED_DATABASE', str(path))
+                run_query(self._db, 'begin_immediate')
+                _require(run_query(self._db, 'select_sqlite_schema').fetchone() is None, 'INTEGRATED_DATABASE', str(path))
                 _schema(self._db, create=True)
         except BaseException:
             self._db.close()
@@ -563,20 +408,19 @@ class FinancialStore:
             yield
         else:
             with self._db:
-                self._db.execute('BEGIN IMMEDIATE')
+                run_query(self._db, 'begin_immediate')
                 yield
 
     def _read(self, account, version=None):
         state = _State(account)
         digest, latest, last_at = '', 0, None
-        predicate = '' if version is None else ' AND e.version <= ?'
-        params = (account,) if version is None else (account, version)
         saved_state = None
-        for number, cmd, kind, body, applied_at, seal, actor, previous_state, new_state, checkpoint, saved_state in self._db.execute(
-            'SELECT e.version,e.command_id,e.kind,e.body,e.applied_at,e.digest,e.actor,e.previous_state,e.new_state,c.digest,c.state '
-            'FROM events e LEFT JOIN checkpoints c ON c.account=e.account AND c.version=e.version '
-            'WHERE e.account=?' + predicate + ' ORDER BY e.version', params,
-        ):
+        rows = (
+            run_query(self._db, 'select_events_5', (account,))
+            if version is None
+            else run_query(self._db, 'select_events_6', (account, version))
+        )
+        for number, cmd, kind, body, applied_at, seal, actor, previous_state, new_state, checkpoint, saved_state in rows:
             digest = _digest(digest, account, number, cmd, kind, body, applied_at, actor, previous_state, new_state)
             _require(number == latest + 1 and checkpoint == seal == digest,
                      'INCONSISTENT_HISTORY', account)
@@ -602,7 +446,6 @@ class FinancialStore:
         state, latest, _, last_at = self._read(account)
         instant = at or self._clock()
         view = state.view(latest, instant)
-        from .treasury import RiskDataState, risk_data_state
 
         margin = risk_data_state(view.financial.margin.evidence, instant, view.financial.margin.reference_amount)
         equity = risk_data_state(view.financial.exposure.evidence, instant, view.financial.exposure.equity)
@@ -613,7 +456,6 @@ class FinancialStore:
         return RiskDataState.VALID
 
     def _authorize(self, state, terms, external, at, version):
-        from .treasury import RiskDataState, risk_data_state
 
         config = state.book.sessions[-1].config
         _require(at.astimezone(config.account_timezone).date() == config.operational_day,
@@ -647,8 +489,7 @@ class FinancialStore:
         _label(command, 'command')
         body = _dump(data)
         with self._writing():
-            existing = self._db.execute('SELECT kind,body,version FROM events WHERE account=? AND command_id=?',
-                                        (account, command)).fetchone()
+            existing = run_query(self._db, 'select_events_4', (account, command)).fetchone()
             if existing is not None:
                 _require(existing[:2] == (kind, body), 'EVENT_CONFLICT', command)
                 self._read(account, existing[2])
@@ -683,19 +524,14 @@ class FinancialStore:
                 state.apply('blocked', data, at)
             new_state = _dump(state.view(version, at))
             digest = _digest(previous, account, version, command, kind, body, instant, actor, previous_state, new_state)
-            self._db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?)',
-                             (account, version, command, kind, body, instant, digest, actor, previous_state, new_state))
-            self._db.execute('INSERT INTO checkpoints VALUES (?,?,?,?)',
-                             (account, version, digest, new_state))
+            run_query(self._db, 'insert_events', (account, version, command, kind, body, instant, digest, actor, previous_state, new_state))
+            run_query(self._db, 'insert_checkpoints', (account, version, digest, new_state))
         if blocked:
             return BlockedAuthorization(version, blocked[0], blocked[1])
         return version
 
     def history(self, account, commitment_id=None):
-        rows = self._db.execute(
-            'SELECT version,command_id,kind,body,applied_at,actor,previous_state,new_state '
-            'FROM events WHERE account=? ORDER BY version', (account,),
-        ).fetchall()
+        rows = run_query(self._db, 'select_events_3', (account,)).fetchall()
         if commitment_id is None:
             return tuple(rows)
         selected = []
@@ -711,8 +547,7 @@ class FinancialStore:
         rebuilt = state.view(latest, at) if latest else None
         stored = None
         if latest:
-            saved = self._db.execute('SELECT state FROM checkpoints WHERE account=? AND version=?',
-                                     (account, latest)).fetchone()
+            saved = run_query(self._db, 'select_checkpoints', (account, latest)).fetchone()
             stored = saved[0] if saved else None
         return rebuilt, stored, rebuilt is not None and stored == _dump(rebuilt)
 

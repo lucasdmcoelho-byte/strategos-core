@@ -1,4 +1,6 @@
 """Participation evidence for the existing 1.2 ANTES scenario fields."""
+from __future__ import annotations
+
 
 from datetime import datetime
 from decimal import Decimal
@@ -9,7 +11,7 @@ COMPARISONS = {'eq': operator.eq, 'gt': operator.gt, 'gte': operator.ge,
                'lt': operator.lt, 'lte': operator.le}
 
 
-def anticipatory_participation(case, prices, observations, now):
+def anticipatory_participation(case: dict[str, object], prices: object, observations: list[dict[str, object]], now: datetime) -> bool:
     strategy = case.get('strategy', {})
     conditions = [condition for condition in case['conditions'] if condition['required']]
     if (case['state'] != 'waiting' or strategy.get('stance') != 'BEFORE'
@@ -31,7 +33,7 @@ def anticipatory_participation(case, prices, observations, now):
             else exit_price < lower <= upper < stop <= prices.adverse.exit):
         return False
 
-    def satisfied(condition):
+    def satisfied(condition: dict[str, object]) -> bool:
         if condition['mode'] != 'objective':
             return False
         row = market.get(condition['field'])

@@ -1,4 +1,6 @@
 """Map candidate wire values to the existing calculator with local parameters."""
+from __future__ import annotations
+
 
 from dataclasses import dataclass
 from decimal import Decimal
@@ -7,22 +9,13 @@ from . import (
     SCHEMA_VERSION, CalculationError, Config, Costs, FixedProvision, Scenario,
     by_capital, by_displacement, by_objective, by_quantity, by_risk,
 )
+from .calculation_transfer_types import LocalProfile as LocalProfile
+from .calculation_types import Result as Result
 
 
-@dataclass(frozen=True)
-class LocalProfile:
-    id: str
-    instrument: Config
-    costs: Costs
-    provision: FixedProvision | None = None
-    trade_budget: Decimal | None = None
-    daily_budget: Decimal | None = None
-    exposure_budget: Decimal | None = None
-    margin_quantity: int | None = None
-    liquidity_quantity: int | None = None
 
 
-def synthetic_profile():
+def synthetic_profile() -> LocalProfile:
     """Opt-in F1 fixture used by the terminal proof and tests."""
     return LocalProfile(
         'synthetic-F1', Config('synthetic-instrument', 100, Decimal('.01'), 1000000, Decimal('1000')),
@@ -32,11 +25,11 @@ def synthetic_profile():
     )
 
 
-def _wire(value):
+def _wire(value: Decimal | None) -> str | None:
     return None if value is None else format(value, 'f')
 
 
-def _amounts(result, calculation):
+def _amounts(result: dict[str, object], calculation: Result | None) -> None:
     if calculation is None:
         return
     for key, value in (
@@ -49,7 +42,7 @@ def _amounts(result, calculation):
         result['reasons'].append(calculation.reason)
 
 
-def calculate(profile, strategic_scenario, data):
+def calculate(profile: LocalProfile | None, strategic_scenario: dict[str, object], data: dict[str, object]) -> dict[str, object]:
     mode = data['calculation_mode']
     reasons = []
     result = dict(scenario_id=data['scenario_id'], calculation_mode=mode, version=SCHEMA_VERSION,

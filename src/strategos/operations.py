@@ -5,8 +5,8 @@ from decimal import Context, Decimal, ROUND_HALF_UP, localcontext
 from fractions import Fraction
 import json
 
-from .communication import OPERATIONS_VERSION, Session, _error, _reference, _time, validate
-from .radar import Radar, _FACTS
+from .communication import OPERATIONS_VERSION as OPERATIONS_VERSION, Session as Session, _error as _error, _reference as _reference, _time as _time, validate as validate
+from .radar import Radar as Radar, _FACTS as _FACTS
 
 
 _OPERATIONAL = _FACTS | {'INTENT'}

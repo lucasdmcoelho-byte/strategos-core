@@ -1,4 +1,6 @@
 """Local SQLite planning journal. The calculator has no storage dependency."""
+from .data_access import run_query as run_query, run_query_many as run_query_many
+
 
 from contextlib import closing, contextmanager
 from copy import deepcopy
@@ -8,7 +10,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .calculation_transfer import synthetic_profile
+from .calculation_transfer import synthetic_profile as synthetic_profile
 from .communication import (
     Application, CommunicationError, RADAR_VERSION, Session, _check, _time, _SCHEMA,
 )
@@ -22,60 +24,35 @@ _APPLICATION_ID = 0x53545247
 _UNCHANGED = object()
 _FACTS = {'ORDER', 'FILL', 'CLOSE_PNL'}
 _DDL = (
-    """CREATE TABLE assets (
-        symbol TEXT PRIMARY KEY, contextual INTEGER NOT NULL CHECK (contextual IN (0,1)),
-        maturity TEXT, active INTEGER NOT NULL CHECK (active IN (0,1))
-    )""",
-    """CREATE TABLE sessions (
-        id TEXT PRIMARY KEY, profile TEXT CHECK (profile IS NULL OR profile = 'F1')
-    )""",
-    """CREATE TABLE evidence (
-        session TEXT NOT NULL REFERENCES sessions(id), id TEXT NOT NULL, description TEXT NOT NULL,
-        PRIMARY KEY (session,id)
-    )""",
-    """CREATE TABLE batches (
-        id INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
-        applied_at TEXT NOT NULL, UNIQUE (id,session)
-    )""",
-    """CREATE TABLE messages (
-        batch INTEGER NOT NULL, session TEXT NOT NULL, position INTEGER NOT NULL,
-        message_id TEXT NOT NULL, original TEXT NOT NULL, calculation TEXT,
-        PRIMARY KEY (session,message_id), UNIQUE (batch,position),
-        FOREIGN KEY (batch,session) REFERENCES batches(id,session)
-    )""",
-    "CREATE INDEX batches_by_session ON batches(session,id)",
-    """CREATE TABLE receipts (
-        session TEXT NOT NULL REFERENCES sessions(id), digest TEXT NOT NULL,
-        message_id TEXT NOT NULL, recorded_at TEXT NOT NULL,
-        PRIMARY KEY (session, digest)
-    )""",
+    'create_assets', 'create_sessions', 'create_evidence', 'create_batches',
+    'create_messages', 'index_batches_by_session', 'create_receipts',
 )
 
 
 def _check_database(db):
-    version = db.execute('PRAGMA user_version').fetchone()[0]
+    version = run_query(db, 'pragma_user_version').fetchone()[0]
     if version != DATABASE_VERSION:
         raise ValueError(f'INCOMPATIBLE_SQLITE_VERSION: {version}')
-    if db.execute('PRAGMA application_id').fetchone()[0] != _APPLICATION_ID:
+    if run_query(db, 'pragma_application_id').fetchone()[0] != _APPLICATION_ID:
         raise ValueError('INCOMPATIBLE_SQLITE_IDENTITY')
-    if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or db.execute('PRAGMA foreign_key_check').fetchone():
+    if run_query(db, 'pragma_quick_check').fetchone()[0] != 'ok' or run_query(db, 'pragma_foreign_key_check').fetchone():
         raise ValueError('INCONSISTENT_DATABASE')
 
 
 def _initialize(db):
     with db:
-        db.execute('BEGIN IMMEDIATE')
-        version = db.execute('PRAGMA user_version').fetchone()[0]
+        run_query(db, 'begin_immediate')
+        version = run_query(db, 'pragma_user_version').fetchone()[0]
         if version == 0:
-            existing = db.execute("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").fetchone()
+            existing = run_query(db, 'select_sqlite_schema_2').fetchone()
             if existing:
                 raise ValueError('UNVERSIONED_DATABASE: explicit migration required.')
             for statement in _DDL:
-                db.execute(statement)
-            db.executemany('INSERT INTO assets VALUES (?,0,NULL,1)', ((item,) for item in UNIVERSE))
-            db.executemany('INSERT INTO assets VALUES (?,1,NULL,1)', (('WIN',), ('WDO',)))
-            db.execute(f'PRAGMA application_id = {_APPLICATION_ID}')
-            db.execute(f'PRAGMA user_version = {DATABASE_VERSION}')
+                run_query(db, statement)
+            run_query_many(db, 'insert_assets', ((item,) for item in UNIVERSE))
+            run_query_many(db, 'insert_assets_2', (('WIN',), ('WDO',)))
+            run_query(db, 'pragma_application_id_1398035015')
+            run_query(db, 'pragma_user_version_2_2')
         _check_database(db)
 
 
@@ -121,15 +98,15 @@ class Radar:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(self.database)
         try:
-            self._db.execute('PRAGMA foreign_keys = ON')
+            run_query(self._db, 'pragma_foreign_keys_on')
             _initialize(self._db)
             self._check_binding()
             with self._db:
-                self._db.execute('BEGIN IMMEDIATE')
-                profile = self._db.execute('SELECT profile FROM sessions WHERE id=?', (session_id,)).fetchone()
+                run_query(self._db, 'begin_immediate')
+                profile = run_query(self._db, 'select_sessions', (session_id,)).fetchone()
                 if profile is None:
                     profile = ('F1' if synthetic_calculator else None,)
-                    self._db.execute('INSERT INTO sessions VALUES (?,?)', (session_id, profile[0]))
+                    run_query(self._db, 'insert_sessions', (session_id, profile[0]))
                 elif synthetic_calculator and profile[0] is None:
                     raise ValueError('The existing session profile is fixed. Use another simulation session.')
                 if profile[0] and self.database.resolve() == DEFAULT_DATABASE.resolve():
@@ -150,8 +127,7 @@ class Radar:
         self._db.close()
 
     def _evidence_ids(self):
-        return [row[0] for row in self._db.execute('SELECT id FROM evidence WHERE session=?',
-                                                    (self.session_id,))]
+        return [row[0] for row in run_query(self._db, 'select_evidence_3', (self.session_id,))]
 
     def _make_session(self, calculator):
         return Session(self.session_id, evidence_ids=self._evidence_ids(), calculator=calculator,
@@ -169,12 +145,9 @@ class Radar:
 
     def _replay(self):
         last = 0
-        batches = self._db.execute('SELECT id,applied_at FROM batches WHERE session=? ORDER BY id',
-                                   (self.session_id,))
+        batches = run_query(self._db, 'select_batches', (self.session_id,))
         for batch, applied_at in batches:
-            items = self._db.execute(
-                'SELECT message_id,original,calculation FROM messages WHERE batch=? ORDER BY position', (batch,),
-            ).fetchall()
+            items = run_query(self._db, 'select_messages_2', (batch,)).fetchall()
             preview = self._session.preview([original for _, original, _ in items], now=applied_at)
             if not preview.valid:
                 raise ValueError(f'INCOMPATIBLE_HISTORY: lote {batch}, {preview.items}')
@@ -196,42 +169,33 @@ class Radar:
         if maturity is not _UNCHANGED and maturity is not None:
             _check(maturity, _SCHEMA['$defs']['id'], '$.maturity')
         with self._db:
-            self._db.execute('BEGIN IMMEDIATE')
-            prior = self._db.execute(
-                'SELECT contextual,maturity,active FROM assets WHERE symbol=?', (symbol,),
-            ).fetchone() or (0, None, 1)
+            run_query(self._db, 'begin_immediate')
+            prior = run_query(self._db, 'select_assets_3', (symbol,)).fetchone() or (0, None, 1)
             values = (prior[0] if contextual is None else int(contextual),
                       prior[1] if maturity is _UNCHANGED else maturity,
                       prior[2] if active is None else int(active))
             if not values[0] and values[1] is not None:
                 raise ValueError('Maturity belongs to a contextual instrument.')
-            self._db.execute(
-                """INSERT INTO assets VALUES (?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET
-                   contextual=excluded.contextual, maturity=excluded.maturity, active=excluded.active""",
-                (symbol, *values),
-            )
+            run_query(self._db, 'insert_assets_3', (symbol, *values))
 
     def register_evidence(self, evidence_id, description):
         _check(evidence_id, _SCHEMA['$defs']['id'], '$.evidence_id')
         _check(description, _SCHEMA['$defs']['text'], '$.description')
         with self._db:
-            self._db.execute('BEGIN IMMEDIATE')
-            row = self._db.execute('SELECT description FROM evidence WHERE session=? AND id=?',
-                                   (self.session_id, evidence_id)).fetchone()
+            run_query(self._db, 'begin_immediate')
+            row = run_query(self._db, 'select_evidence_4', (self.session_id, evidence_id)).fetchone()
             if row is not None and row[0] != description:
                 raise CommunicationError('EVENT_CONFLICT', '$.evidence_id', 'Evidence already exists.')
             if row is None:
-                self._db.execute('INSERT INTO evidence VALUES (?,?,?)',
-                                 (self.session_id, evidence_id, description))
+                run_query(self._db, 'insert_evidence', (self.session_id, evidence_id, description))
 
     def evidence(self):
-        return dict(self._db.execute('SELECT id,description FROM evidence WHERE session=? ORDER BY id',
-                                     (self.session_id,)))
+        return dict(run_query(self._db, 'select_evidence_2', (self.session_id,)))
 
     def _review(self, session, originals, now):
         session._register_evidence_ids(self._evidence_ids())
         review = session.preview(originals, now=now)
-        active = {row[0] for row in self._db.execute('SELECT symbol FROM assets WHERE active=1')}
+        active = {row[0] for row in run_query(self._db, 'select_assets')}
         items = []
         for item in review.items:
             if item.message is None or item.status == 'ALREADY_APPLIED':
@@ -258,21 +222,20 @@ class Radar:
         return self._review(self._session, originals, now)
 
     def _check_binding(self):
-        table = self._db.execute("SELECT 1 FROM sqlite_schema WHERE name='integration_accounts'").fetchone()
+        table = run_query(self._db, 'select_sqlite_schema').fetchone()
         if table:
             raise ValueError('INTEGRATED_SESSION: open through Central Treasury.')
 
     @contextmanager
     def _writing(self):
         with self._db:
-            self._db.execute('BEGIN IMMEDIATE')
+            run_query(self._db, 'begin_immediate')
             yield
 
     def apply(self, preview, *, authorized, now, confirmed_ids=()):
         with self._writing():
             self._check_binding()
-            latest = self._db.execute('SELECT COALESCE(MAX(id),0) FROM batches WHERE session=?',
-                                      (self.session_id,)).fetchone()[0]
+            latest = run_query(self._db, 'select_batches_2', (self.session_id,)).fetchone()[0]
             if latest != self._last_batch:
                 raise CommunicationError('STALE_RADAR', '$.session', 'Reopen the session to refresh.')
             staged = deepcopy(self._session)
@@ -285,12 +248,10 @@ class Radar:
                 return result
             accepted = [item for item in result.items if item.status == 'APPLIED']
             if accepted:
-                latest = self._db.execute('INSERT INTO batches(session,applied_at) VALUES (?,?)',
-                                          (self.session_id, now)).lastrowid
+                latest = run_query(self._db, 'insert_batches', (self.session_id, now)).lastrowid
                 for index, item in enumerate(accepted):
                     calculated = self._calculation(staged, item.message, now)
-                    self._db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?)',
-                                     (latest, self.session_id, index, item.message['id'], item.original,
+                    run_query(self._db, 'insert_messages', (latest, self.session_id, index, item.message['id'], item.original,
                                       json.dumps(calculated, ensure_ascii=False) if calculated else None))
         self._session = staged
         self._last_batch = latest
@@ -327,7 +288,5 @@ class Radar:
             {'asset': symbol, 'contextual': bool(contextual), 'maturity': maturity,
              'priority': priorities.get(symbol), 'plans': plans.get(symbol, []),
              'observations': observations.get(symbol, [])}
-            for symbol, contextual, maturity in self._db.execute(
-                'SELECT symbol,contextual,maturity FROM assets WHERE active=1 ORDER BY symbol',
-            )
+            for symbol, contextual, maturity in run_query(self._db, 'select_assets_2')
         ]

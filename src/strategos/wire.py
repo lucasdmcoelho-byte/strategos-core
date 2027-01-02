@@ -4,6 +4,8 @@ Canonical messages use English keys and protocol values. Incoming packets that
 still use the previous Portuguese keys or values are normalized before schema
 validation. Portuguese keys are accepted for compatibility and are deprecated.
 """
+from __future__ import annotations
+
 
 from copy import deepcopy
 import warnings
@@ -547,7 +549,7 @@ CODE_MAP = {
 LEGACY_KEYS_USED = False
 
 
-def translate_code(code):
+def translate_code(code: object) -> object:
     if not isinstance(code, str):
         return code
     if ':' in code:
@@ -556,7 +558,7 @@ def translate_code(code):
     return CODE_MAP.get(code, code)
 
 
-def _translate_reason_token(token):
+def _translate_reason_token(token: str) -> str:
     if token in CODE_MAP:
         return CODE_MAP[token]
     if token in VALUE_MAP:
@@ -567,7 +569,7 @@ def _translate_reason_token(token):
     return token
 
 
-def translate_reason(reason):
+def translate_reason(reason: object) -> object:
     if not isinstance(reason, str):
         return reason
     if ':' not in reason:
@@ -576,7 +578,7 @@ def translate_reason(reason):
     return ':'.join(_translate_reason_token(part) if part.isupper() or part in CODE_MAP else part for part in parts)
 
 
-def _legacy_warning():
+def _legacy_warning() -> None:
     global LEGACY_KEYS_USED
     if not LEGACY_KEYS_USED:
         LEGACY_KEYS_USED = True
@@ -587,26 +589,28 @@ def _legacy_warning():
         )
 
 
-def normalize(value, *, field=None):
+def normalize(value: object, *, field: str | None = None) -> object:
     """Return a deep copy with English keys and protocol values."""
     if isinstance(value, list):
         return [normalize(item, field=field) for item in value]
     if not isinstance(value, dict):
         if isinstance(value, str) and field in VALUE_FIELDS:
-            translated = VALUE_MAP.get(value, value)
-            if translated != value:
+            translated_value = VALUE_MAP.get(value, value)
+            if translated_value != value:
                 _legacy_warning()
-            return translated
+            return translated_value
         if isinstance(value, str) and field in {'status', 'reason', 'code'} or (
             isinstance(value, str) and field in {'reasons', 'effects', 'pending'}
         ):
-            translated = translate_reason(value)
-            return translated
+            translated_reason = translate_reason(value)
+            return translated_reason
         return value
 
-    translated = {}
+    translated: dict[str, object] = {}
     used_legacy = False
     for key, child in value.items():
+        if not isinstance(key, str):
+            raise TypeError('message key')
         english = KEY_MAP.get(key, key)
         if english != key:
             used_legacy = True
@@ -618,11 +622,11 @@ def normalize(value, *, field=None):
     return translated
 
 
-def normalize_message(message):
+def normalize_message(message: object) -> object:
     if not isinstance(message, dict):
         return message
     return normalize(deepcopy(message))
 
 
-def schema_key(name):
+def schema_key(name: str) -> str:
     return DEF_MAP.get(name, KEY_MAP.get(name, name))

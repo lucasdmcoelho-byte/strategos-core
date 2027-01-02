@@ -1,4 +1,6 @@
 """Candidate offline JSON boundary and in-memory protocol proof."""
+from __future__ import annotations
+
 
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -9,8 +11,10 @@ import json
 from pathlib import Path
 import re
 
-from .calculation_transfer import calculate
-from .wire import normalize_message
+from .calculation_transfer import calculate as calculate
+from .communication_types import Application as Application, CommunicationError as CommunicationError, Preview as Preview, ReviewItem as ReviewItem, _State as _State
+from .json_types import JsonObject as JsonObject
+from .wire import normalize_message as normalize_message
 
 
 VERSION = 'strategos/1'
@@ -31,26 +35,20 @@ _JSON_TYPES = {'object': dict, 'array': list, 'integer': int, 'string': str,
 IDEMPOTENCY_WINDOW = timedelta(minutes=5)
 
 
-def _content_hash(message):
+def _content_hash(message: JsonObject) -> str:
     # Include the message id. Two intents with the same sizing fields are distinct
     # decisions; only an exact duplicate packet inside the window is collapsed.
     canonical = json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     return sha256(canonical.encode('utf-8')).hexdigest()
 
 
-class CommunicationError(ValueError):
-    def __init__(self, code, path, detail):
-        self.code = code
-        self.path = path
-        self.detail = detail
-        super().__init__(f'{code} {path} {detail}')
 
 
-def _error(code, path, detail):
+def _error(code: str, path: str, detail: str) -> None:
     raise CommunicationError(code, path, detail)
 
 
-def _time(value, path):
+def _time(value: object, path: str) -> datetime:
     if (type(value) is not str or not re.fullmatch(_SCHEMA['$defs']['time']['pattern'], value)
             or value.endswith('-00:00')):
         _error('INVALID_TIMESTAMP', path, 'Provide a date and time with a known timezone.')
@@ -62,7 +60,7 @@ def _time(value, path):
         _error('INVALID_TIMESTAMP', path, 'Invalid date, time, or timezone.')
 
 
-def _pairs(pairs):
+def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = {}
     for key, value in pairs:
         if key in result:
@@ -71,11 +69,11 @@ def _pairs(pairs):
     return result
 
 
-def _constant(value):
+def _constant(value: str) -> None:
     _error('INVALID_JSON', '$', f'Invalid JSON constant: {value}.')
 
 
-def _decode(raw):
+def _decode(raw: object) -> object:
     if type(raw) is not str:
         _error('INVALID_JSON', '$', 'Provide JSON text.')
     text = raw.strip()
@@ -97,7 +95,7 @@ def _decode(raw):
         _error('INVALID_JSON', '$', str(error))
 
 
-def _check(value, spec, path='$'):
+def _check(value: object, spec: dict[str, object], path: str = '$') -> None:
     """Evaluate the JSON Schema keywords used by the bundled candidate."""
     if '$ref' in spec:
         _check(value, _SCHEMA['$defs'][spec['$ref'].rsplit('/', 1)[-1]], path)
@@ -149,18 +147,18 @@ def _check(value, spec, path='$'):
         _error('INVALID_VALUE', path, 'Length outside the allowed domain.')
 
 
-def _required(data, keys):
+def _required(data: JsonObject, keys: tuple[str, ...]) -> None:
     for key in keys:
         if key not in data:
             _error('REQUIRED_FIELD', f'$.data.{key}', 'Field required for this operation.')
 
 
-def _compare_limits(lower, upper):
+def _compare_limits(lower: object, upper: object) -> None:
     if Decimal(lower) > Decimal(upper):
         _error('INVALID_RANGE', '$.data', 'Lower bound is greater than the upper bound.')
 
 
-def _validate_values(message):
+def _validate_values(message: JsonObject) -> None:
     kind, data = message['type'], message['data']
     if kind == 'STATE' and 'operational' in data and message['schema'] != OPERATIONS_VERSION:
         _error('OPERATIONAL_VERSION_REQUIRED', '$.schema', 'Operational context requires version 1.2.')
@@ -218,7 +216,7 @@ def _validate_values(message):
             _error('INVALID_VALUE', '$.data.costs', 'Reported cost must be non-negative.')
 
 
-def validate(raw: str) -> dict:
+def validate(raw: str) -> JsonObject:
     """Validate a standalone message. Session and authority checks follow in preview."""
     message = _decode(raw)
     if type(message) is not dict:
@@ -234,64 +232,26 @@ def validate(raw: str) -> dict:
     return message
 
 
-@dataclass(frozen=True)
-class ReviewItem:
-    original: str
-    status: str
-    message: dict | None = None
-    code: str | None = None
-    path: str | None = None
-    detail: str | None = None
-    effects: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class Preview:
-    items: tuple[ReviewItem, ...]
-    base_version: int
-
-    @property
-    def valid(self):
-        return bool(self.items) and all(item.code is None for item in self.items)
 
 
-@dataclass(frozen=True)
-class Application:
-    applied: bool
-    items: tuple[ReviewItem, ...]
 
 
-@dataclass
-class _State:
-    plans: dict = field(default_factory=dict)
-    observations: dict = field(default_factory=dict)
-    events: dict = field(default_factory=dict)
-    queries: dict = field(default_factory=dict)
-    calculations: dict = field(default_factory=dict)
-    abc: dict = field(default_factory=dict)
-    priorities: dict = field(default_factory=dict)
-    orders: set = field(default_factory=set)
-    fills: dict = field(default_factory=dict)
-    receipts: dict = field(default_factory=dict)
-    version: int = 0
-
-    @property
-    def snapshot_id(self):
-        return f'snapshot-{self.version}'
 
 
-def _timestamp_order(earlier, later, path):
+def _timestamp_order(earlier: datetime, later: datetime, path: str) -> None:
     if earlier > later:
         _error('INVALID_TEMPORAL_ORDER', path, 'Timestamp is later than the allowed mark.')
 
 
-def _reference(value, collection, path):
+def _reference(value: object, collection: object, path: str) -> object:
     if value not in collection:
         _error('UNKNOWN_REFERENCE', path, f'Unknown reference: {value}.')
     return collection[value] if isinstance(collection, dict) else value
 
 
-def _check_temporality(message, now):
+def _check_temporality(message: JsonObject, now: datetime) -> datetime:
     data = message['data']
     created = _time(message['created_at'], '$.created_at')
     if created > now:
@@ -309,7 +269,7 @@ def _check_temporality(message, now):
     return created
 
 
-def _strategy_updates(state, plan_id, data, *, frozen_originals):
+def _strategy_updates(state: _State, plan_id: object, data: JsonObject, *, frozen_originals: bool) -> None:
     """Stage explicit A/B/C updates and retain the latest revision per namespace."""
     updates = {}
     scopes = [(None, data.get('strategy', {}))]
@@ -339,7 +299,7 @@ def _strategy_updates(state, plan_id, data, *, frozen_originals):
     state.abc.update(updates)
 
 
-def _merge_strategy(state, plan_id, scenario_id, previous, update):
+def _merge_strategy(state: _State, plan_id: object, scenario_id: str | None, previous: JsonObject, update: JsonObject) -> JsonObject:
     strategy = previous | update
     if 'abc_records' in update:
         strategy['abc_records'] = [
@@ -352,8 +312,8 @@ def _merge_strategy(state, plan_id, scenario_id, previous, update):
 class Session:
     """In-memory synthetic state. The caller supplies the clock and human decisions."""
 
-    def __init__(self, session_id: str, *, evidence_ids=(), position_ids=(), calculator=None,
-                 wire_version=VERSION):
+    def __init__(self, session_id: str, *, evidence_ids: tuple[str, ...] | list[str] = (), position_ids: tuple[str, ...] | list[str] = (), calculator: object = None,
+                 wire_version: str = VERSION) -> None:
         _check(session_id, _SCHEMA['$defs']['id'], '$.session')
         self._session_id = session_id
         self._evidence = frozenset(evidence_ids)
@@ -364,14 +324,14 @@ class Session:
         self._wire_version = wire_version
         self._state = _State()
 
-    def _register_evidence_ids(self, identifiers):
+    def _register_evidence_ids(self, identifiers: object) -> None:
         self._evidence = self._evidence.union(identifiers)
 
-    def preview(self, originals, *, now: str) -> Preview:
+    def preview(self, originals: object, *, now: str) -> Preview:
         review, _ = self._evaluate(originals, _time(now, '$.now'))
         return review
 
-    def apply(self, preview: Preview, *, authorized: bool, now: str, confirmed_ids=()) -> Application:
+    def apply(self, preview: Preview, *, authorized: bool, now: str, confirmed_ids: object = ()) -> Application:
         if not preview.valid:
             return Application(False, preview.items)
         if authorized is not True:
@@ -403,7 +363,7 @@ class Session:
             for item in updated.items
         ))
 
-    def _evaluate(self, originals, now, confirmed=None):
+    def _evaluate(self, originals: object, now: datetime, confirmed: frozenset[str] | None = None) -> tuple[Preview, _State]:
         staged = deepcopy(self._state)
         items = []
         for original in originals:
@@ -423,7 +383,7 @@ class Session:
             items.append(item)
         return Preview(tuple(items), self._state.version), staged
 
-    def _stage(self, state, original, message, now, confirmed):
+    def _stage(self, state: _State, original: str, message: JsonObject, now: datetime, confirmed: frozenset[str] | None) -> tuple[str, ...] | None:
         identifier, kind, data = message['id'], message['type'], message['data']
         if message['session'] != self._session_id:
             _error('SESSION_MISMATCH', '$.session', 'The message belongs to another session.')
@@ -485,7 +445,7 @@ class Session:
         state.version += 1
         return effects
 
-    def _plan_event(self, state, message, now):
+    def _plan_event(self, state: _State, message: JsonObject, now: datetime) -> tuple[str, ...]:
         kind, data = message['type'], message['data']
         plan_id = message.get('plan_id')
         frozen = self._wire_version != VERSION or message['schema'] != VERSION
@@ -567,7 +527,7 @@ class Session:
                                'Evaluation requires a current observation of the same asset.')
         return ('EVALUATION_RECORDED',) if kind == 'EVALUATION' else ('INTENT_SIMULATED',)
 
-    def _observation_event(self, state, message, correction, created, now):
+    def _observation_event(self, state: _State, message: JsonObject, correction: JsonObject | None, created: datetime, now: datetime) -> tuple[str, ...]:
         effects = []
         keys = set()
         staged_rows = {}
@@ -608,7 +568,7 @@ class Session:
         state.observations.update(staged_rows)
         return tuple(effects)
 
-    def _fact_event(self, state, message, correction):
+    def _fact_event(self, state: _State, message: JsonObject, correction: JsonObject | None) -> tuple[str, ...]:
         if message['schema'] == OPERATIONS_VERSION:
             _error('OPERATIONAL_FACT_REQUIRES_MODE', '$.schema', 'Open operational recording mode.')
         kind, data = message['type'], message['data']
@@ -639,39 +599,39 @@ class Session:
         """Return original state events and validation outcomes, in application order."""
         return deepcopy(tuple(self._state.events.values()))
 
-    def _export(self, kind, identifier, now, data, **references):
+    def _export(self, kind: str, identifier: str, now: str, data: JsonObject, **references: object) -> JsonObject:
         _time(now, '$.now')
         message = {'schema': self._wire_version, 'id': identifier, 'type': kind, 'session': self._session_id,
                    'created_at': now, 'origin': 'strategos', 'data': data, **references}
         return validate(json.dumps(message, ensure_ascii=False))
 
-    def _export_with_references(self, kind, identifier, now, data):
+    def _export_with_references(self, kind: str, identifier: str, now: str, data: JsonObject) -> JsonObject:
         result = self._export(kind, identifier, now, data)
         for reference in result['data']['references']:
             _reference(reference, self._state.events, '$.data.references')
         return result
 
     def export_report(self, identifier: str, *, now: str, summary: str, references: list[str],
-                      calculations: list[dict] | None = None) -> dict:
+                      calculations: list[JsonObject] | None = None) -> JsonObject:
         data = {'snapshot_id': self._state.snapshot_id, 'summary': summary, 'references': references}
         if calculations is not None:
             data['calculations'] = calculations
         return self._export_with_references('REPORT', identifier, now, data)
 
     def export_pending(self, identifier: str, *, now: str, question: str, reason: str,
-                       references: list[str]) -> dict:
+                       references: list[str]) -> JsonObject:
         data = {'snapshot_id': self._state.snapshot_id, 'question': question, 'reason': reason,
                 'references': references}
         return self._export_with_references('PENDING', identifier, now, data)
 
-    def export_calculation(self, request_id: str, identifier: str, *, now: str) -> dict:
+    def export_calculation(self, request_id: str, identifier: str, *, now: str) -> JsonObject:
         result = _reference(request_id, self._state.calculations, '$.data.request_id')
         request = self._state.events[request_id].message
         return self._export('CALCULATION_RESULT', identifier, now,
                             result | {'request_id': request_id},
                             plan_id=request['plan_id'], base_revision=request['base_revision'])
 
-    def _plan_context(self, key, plan, history):
+    def _plan_context(self, key: str, plan: tuple[JsonObject, JsonObject, int, str], history: list[JsonObject]) -> JsonObject:
         current, revision = plan[1:3]
         linked_ids = dict.fromkeys(
             identifier for event in history if event['type'] == 'EVALUATION'
@@ -686,8 +646,8 @@ class Session:
         return {'plan_id': key, 'revision': revision, 'current': current | {'revision': revision},
                 'history': history, 'referenced_observations': linked}
 
-    def export_state(self, identifier: str, *, now: str, asset=None, plan_id=None,
-                     session=None, detailed=False) -> dict:
+    def export_state(self, identifier: str, *, now: str, asset: str | None = None, plan_id: str | None = None,
+                     session: str | None = None, detailed: bool = False) -> JsonObject:
         instant = _time(now, '$.now')
         state = self._state
         if session is not None and session != self._session_id:

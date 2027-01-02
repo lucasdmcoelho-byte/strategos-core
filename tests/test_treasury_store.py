@@ -5,6 +5,8 @@ from datetime import timedelta
 from decimal import Decimal as D
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
 import unittest
@@ -314,7 +316,6 @@ class StoreTests(unittest.TestCase):
             'VALUES (\'conta\', 99, \'crash\', \'reserve\', \'[]\', \'2026-12-10T00:00:00+00:00\', \'x\', \'human\')")\n'
             'os._exit(1)\n'
         )
-        import subprocess, sys
         crashed = subprocess.run([sys.executable, '-c', script], check=False)
         self.assertEqual(crashed.returncode, 1)
         with self.store() as db:

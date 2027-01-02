@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 from itertools import count
 import json
 
-from .calculation_transfer import synthetic_profile
-from .communication import CommunicationError, Session
+from .calculation_transfer import synthetic_profile as synthetic_profile
+from .communication import CommunicationError as CommunicationError, Session as Session
 
 
 HELP = 'Commands: paste | export [ASSET|-] [PLAN|-] | calculation ID | now | help | quit'

@@ -1,199 +1,21 @@
-"""Pure D07 reconciliation over an immutable, explicitly supplied history."""
+"""Pure reconciliation over an immutable, explicitly supplied history."""
+from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, localcontext
-from enum import Enum
 from fractions import Fraction
 
-from . import CONTEXT
-from .treasury import ConsumedLoss, TreasuryError, ZERO, _instant, _label, _money, _require, _utc
+from .reconciliation_types import (
+    Adjustment, Charge, ChargeView, CostComponent, Movement, MovementKind, Outcome, Position,
+    PositionKey, Reconciliation, Report, ResultBase, Stamp, _cents, _decimal_ratio, _quantity,
+    _validate_record, round_cents,
+)
+from .settings import CONTEXT as CONTEXT, ZERO as ZERO
+from .treasury_types import ConsumedLoss as ConsumedLoss, TreasuryError as TreasuryError, _instant as _instant, _label as _label, _money as _money, _require as _require, _utc as _utc
 
 
-class MovementKind(Enum):
-    ENTRY = 'ENTRY'
-    REDUCTION = 'REDUCTION'
-
-
-class ResultBase(Enum):
-    GROSS = 'gross'
-    NET = 'after_costs'
-
-
-def _quantity(value):
-    _require(type(value) is int and 0 < value <= 10**12, 'INVALID_QUANTITY', 'quantity')
-
-
-def _cents(value, name, *, signed=False):
-    _money(value, name, signed=signed)
-    _require((Fraction(value) * 100).denominator == 1, 'INVALID_ACCOUNTING_PRECISION', name)
-
-
-def round_cents(value: Fraction) -> Decimal:
-    """ROUND_HALF_UP, deciding the tie on the exact rational value."""
-    _require(type(value) is Fraction, 'INVALID_INPUT', 'round_cents requires an exact ratio.')
-    units = value * 100
-    quotient, remainder = divmod(abs(units.numerator), units.denominator)
-    rounded = quotient + int(2 * remainder >= units.denominator)
-    with localcontext(CONTEXT):
-        return Decimal(-rounded if units < 0 else rounded).scaleb(-2)
-
-
-def _decimal_ratio(ratio):
-    if ratio is None:
-        return None
-    with localcontext(CONTEXT):
-        return Decimal(ratio.numerator) / Decimal(ratio.denominator)
-
-
-@dataclass(frozen=True)
-class Stamp:
-    fact_at: datetime
-    competence: date
-    discovered_at: datetime
-    reconciled_at: datetime | None
-    applied_at: datetime
-
-    def __post_init__(self):
-        _require(type(self.competence) is date, 'INVALID_INPUT', 'competence')
-        clock = [self.fact_at, self.discovered_at]
-        if self.reconciled_at is not None:
-            clock.append(self.reconciled_at)
-        clock.append(self.applied_at)
-        for instant in clock:
-            _instant(instant, 'stamp')
-        times = [_utc(instant) for instant in clock]
-        _require(times == sorted(times), 'INVALID_TIMESTAMP', 'Sequence from fact to application.')
-
-
-@dataclass(frozen=True)
-class PositionKey:
-    account: str
-    position: str
-    operation: str
-    side: int
-
-    def __post_init__(self):
-        for value in (self.account, self.position, self.operation):
-            _label(value, 'position key')
-        _require(type(self.side) is int and self.side in (-1, 1), 'INVALID_INPUT', 'side')
-
-
-def _validate_record(record):
-    _label(record.id, 'id')
-    _require(isinstance(record.key, PositionKey) and isinstance(record.stamp, Stamp),
-             'INVALID_INPUT', 'key, stamp')
-    if record.supersedes is not None:
-        _label(record.supersedes, 'supersedes')
-
-
-@dataclass(frozen=True)
-class Movement:
-    id: str
-    economic_id: str
-    key: PositionKey
-    stamp: Stamp
-    kind: MovementKind
-    quantity: int
-    price: Decimal | None
-    costs_complete: bool
-    eligible: bool | None = None
-    fragments: tuple[int, ...] = ()
-    compatible: bool = True
-    supersedes: str | None = None
-
-    def __post_init__(self):
-        _validate_record(self)
-        _label(self.economic_id, 'economic_id')
-        _require(isinstance(self.kind, MovementKind), 'INVALID_INPUT', 'kind')
-        _quantity(self.quantity)
-        _money(self.price, 'price', optional=True)
-        _require(self.price is None or self.price > ZERO, 'INVALID_INPUT', 'price')
-        _require(type(self.costs_complete) is bool and type(self.compatible) is bool
-                 and (self.eligible is None or type(self.eligible) is bool), 'INVALID_INPUT', 'flags')
-        _require(type(self.fragments) is tuple, 'INVALID_INPUT', 'fragments')
-        for part in self.fragments:
-            _quantity(part)
-        _require(not self.fragments or sum(self.fragments) == self.quantity,
-                 'INVALID_QUANTITY', 'Fragment sum must match the realized quantity.')
-
-
-@dataclass(frozen=True)
-class CostComponent:
-    id: str
-    source: str
-    amount: Decimal
-
-    def __post_init__(self):
-        _label(self.id, 'id')
-        _label(self.source, 'source')
-        amount = self.amount
-        _require(type(amount) is Decimal and amount.is_finite() and amount >= ZERO,
-                 'INVALID_INPUT', 'cost component')
-        _require(-60 <= amount.as_tuple().exponent <= 12 and amount.adjusted() <= 17,
-                 'OUTSIDE_CALCULABLE_DOMAIN', 'cost component')
-
-
-@dataclass(frozen=True)
-class Charge:
-    id: str
-    economic_id: str | None
-    key: PositionKey
-    stamp: Stamp
-    movement_id: str | None
-    components: tuple[CostComponent, ...] | None
-    confirmed_amount: Decimal | None = None
-    supersedes: str | None = None
-
-    def __post_init__(self):
-        _validate_record(self)
-        for name in ('economic_id', 'movement_id'):
-            value = getattr(self, name)
-            if value is not None:
-                _label(value, name)
-        if self.components is not None:
-            _require(type(self.components) is tuple
-                     and all(isinstance(item, CostComponent) for item in self.components),
-                     'INVALID_INPUT', 'components')
-            keys = {(item.source, item.id) for item in self.components}
-            _require(len(keys) == len(self.components), 'DUPLICATE_SOURCE_COMPONENT', self.id)
-        if self.confirmed_amount is not None:
-            _cents(self.confirmed_amount, 'confirmed_amount')
-            _require(self.stamp.reconciled_at is not None, 'COST_WITHOUT_RECONCILIATION', self.id)
-
-
-@dataclass(frozen=True)
-class Report:
-    id: str
-    reduction_id: str | None
-    key: PositionKey
-    stamp: Stamp
-    quantity: int
-    amount: Decimal
-    base: ResultBase
-    source: str
-    supersedes: str | None = None
-
-    def __post_init__(self):
-        _validate_record(self)
-        if self.reduction_id is not None:
-            _label(self.reduction_id, 'reduction_id')
-        _quantity(self.quantity)
-        _cents(self.amount, 'amount', signed=True)
-        _require(isinstance(self.base, ResultBase), 'INVALID_INPUT', 'base')
-        _label(self.source, 'source')
-
-
-@dataclass(frozen=True)
-class ChargeView:
-    record: Charge
-    original: Decimal | None
-    estimated: Decimal | None
-    recognized: Decimal | None
-    difference: Decimal | None
-
-
-def normalize_charge(record):
+def normalize_charge(record: Charge) -> ChargeView:
     with localcontext(CONTEXT):
         exact = None if record.components is None else sum((Fraction(item.amount) for item in record.components),
                                                             Fraction(0))
@@ -207,17 +29,17 @@ def normalize_charge(record):
     return ChargeView(record, original, estimated, recognized, difference)
 
 
-def _economic_id(record):
+def _economic_id(record: Movement | Charge | Report) -> str | None:
     return record.reduction_id if isinstance(record, Report) else record.economic_id
 
 
-def _source_components(record):
+def _source_components(record: Movement | Charge | Report) -> set[tuple[str, str, str]]:
     if isinstance(record, Charge):
         return {(record.key.account, part.source, part.id) for part in record.components or ()}
     return set()
 
 
-def _check_revision(record, prior):
+def _check_revision(record: Movement | Charge | Report, prior: Movement | Charge | Report) -> None:
     _require(type(record) is type(prior) and record.key == prior.key
              and record.stamp.competence == prior.stamp.competence
              and _utc(record.stamp.applied_at) >= _utc(prior.stamp.applied_at),
@@ -225,17 +47,19 @@ def _check_revision(record, prior):
     identity = _economic_id(prior)
     _require(identity is None or identity == _economic_id(record), 'INCOHERENT_CORRECTION', record.id)
     if isinstance(record, Movement):
+        assert isinstance(prior, Movement)
         _require(record.kind is prior.kind, 'INCOHERENT_CORRECTION', record.id)
     if isinstance(record, Charge):
+        assert isinstance(prior, Charge)
         _require(prior.movement_id is None or prior.movement_id == record.movement_id,
                  'INCOHERENT_CORRECTION', record.id)
 
 
-def _effective(history):
-    active = {}
-    identities = set()
-    components = set()
-    seen = set()
+def _effective(history: tuple[Movement | Charge | Report, ...]) -> tuple[Movement | Charge | Report, ...]:
+    active: dict[tuple[str, str], tuple[int, Movement | Charge | Report]] = {}
+    identities: set[tuple[str, type[object], str | None]] = set()
+    components: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str]] = set()
     for index, record in enumerate(history):
         _require(isinstance(record, (Movement, Charge, Report)), 'INVALID_INPUT', 'record')
         key = (record.key.account, record.id)
@@ -262,95 +86,12 @@ def _effective(history):
     ))
 
 
-@dataclass(frozen=True)
-class Position:
-    key: PositionKey
-    entries: int
-    reductions: int
-    quantity: int
-    average_ratio: Fraction | None
-    average_price: Decimal | None
-    total_entry_cost: Decimal
-    exact_apportioned: Fraction
-    mathematical_cost: Fraction
-    posted_entry_cost: Decimal
-    book_cost: Decimal
-    costs_complete: bool
 
 
-@dataclass(frozen=True)
-class Outcome:
-    economic_id: str
-    key: PositionKey
-    competence: date
-    requested_quantity: int
-    applied_quantity: int
-    exit_price: Decimal | None
-    gross: Decimal | None
-    entry_cost: Decimal | None
-    exit_cost: Decimal | None
-    known_entry_cost: Decimal
-    known_exit_cost: Decimal
-    calculated_net: Decimal | None
-    reported: Report | None
-    reconciled_net: Decimal | None
-    status: str
-    eligible: bool | None
-    reasons: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class Adjustment:
-    economic_id: str
-    competence: date
-    before: Outcome | None
-    after: Outcome | None
-    delta_net: Decimal | None
-    source_ids: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class Reconciliation:
-    account: str
-    as_of: datetime
-    history: tuple[Movement | Charge | Report, ...]
-    positions: tuple[Position, ...]
-    outcomes: tuple[Outcome, ...]
-    charges: tuple[ChargeView, ...]
-    pending: tuple[str, ...]
-    unallocated_competences: tuple[date, ...]
-
-    def risk_inputs(self, operational_day):
-        with localcontext(CONTEXT):
-            losses = tuple(ConsumedLoss(item.economic_id, item.key.operation, item.reconciled_net.copy_abs())
-                           for item in self.outcomes if item.competence == operational_day
-                           and item.reconciled_net is not None and item.reconciled_net < ZERO)
-        return losses, self.pending
-
-    def adjustments_since(self, previous):
-        _require(self.account == previous.account and _utc(self.as_of) >= _utc(previous.as_of),
-                 'INCOMPATIBLE_SNAPSHOTS', self.account)
-        cutoff = _utc(previous.as_of)
-        at_cutoff = tuple(item for item in self.history if _utc(item.stamp.applied_at) <= cutoff)
-        _require(at_cutoff == previous.history
-                 and self.history[:len(previous.history)] == previous.history
-                 and (bool(previous.history) or not self.history),
-                 'HISTORY_WITHOUT_CONTINUITY', self.account)
-        before = {item.economic_id: item for item in previous.outcomes}
-        after = {item.economic_id: item for item in self.outcomes}
-        ids = {item.id for item in previous.history}
-        sources = tuple(item.id for item in self.history if item.id not in ids)
-        changes = []
-        with localcontext(CONTEXT):
-            for identifier in dict.fromkeys((*before, *after)):
-                old, new = before.get(identifier), after.get(identifier)
-                if old == new:
-                    continue
-                old_net = old.reconciled_net if old else ZERO
-                new_net = new.reconciled_net if new else ZERO
-                delta = None if old_net is None or new_net is None else new_net - old_net
-                changes.append(Adjustment(identifier, (new or old).competence, old, new, delta, sources))
-        return tuple(changes)
 
 
 @dataclass
@@ -367,15 +108,16 @@ class _Position:
     entries_reconciled: bool = True
 
     @property
-    def quantity(self):
+    def quantity(self) -> int:
         return self.entries - self.reductions
 
-    def enter(self, event, cost, complete):
+    def enter(self, event: Movement, cost: Decimal, complete: bool) -> None:
         before = self.quantity
         if event.price is None or (before and self.average is None):
             self.average = None
         else:
-            weight = self.average * before if before else Fraction(0)
+            assert self.average is not None or not before
+            weight = self.average * before if before and self.average is not None else Fraction(0)
             self.average = (weight + Fraction(event.price) * event.quantity) / (before + event.quantity)
         self.entries += event.quantity
         self.known_total += cost
@@ -383,7 +125,7 @@ class _Position:
         self.complete = self.complete and complete
         self.entries_reconciled = self.entries_reconciled and event.stamp.reconciled_at is not None
 
-    def reduce(self, quantity):
+    def reduce(self, quantity: int) -> Decimal:
         exact = self.mathematical * quantity / self.quantity
         self.mathematical -= exact
         self.apportioned += exact
@@ -393,14 +135,14 @@ class _Position:
         self.posted = new_posted
         return booked
 
-    def view(self):
+    def view(self) -> Position:
         average = self.average if self.quantity else None
         return Position(self.key, self.entries, self.reductions, self.quantity, average, _decimal_ratio(average),
                         self.known_total, self.apportioned, self.mathematical, self.posted,
                         self.known_total - self.posted, self.complete)
 
 
-def _outcome(event, position, fee, complete, reported, incompatibility):
+def _outcome(event: Movement, position: _Position | None, fee: Decimal, complete: bool, reported: Report | None, incompatibility: str | None) -> Outcome:
     exit_price = event.price
     gross = entry_cost = exit_cost = calculated = recognized = None
     booked = ZERO
@@ -412,6 +154,7 @@ def _outcome(event, position, fee, complete, reported, incompatibility):
     else:
         status = 'PENDING'
         applied = event.quantity
+        assert position is not None
         if position.average is not None and exit_price is not None:
             gross = round_cents(applied * event.key.side * (Fraction(exit_price) - position.average))
         booked = position.reduce(applied)
@@ -459,11 +202,11 @@ def _outcome(event, position, fee, complete, reported, incompatibility):
                    recognized, status, event.eligible, tuple(reasons))
 
 
-def _project(account, as_of, history, effective):
+def _project(account: str, as_of: datetime, history: tuple[Movement | Charge | Report, ...], effective: tuple[Movement | Charge | Report, ...]) -> Reconciliation:
     movements = {event.economic_id: event for event in effective if isinstance(event, Movement)}
-    openings = {}
-    reports = {}
-    fees = {}
+    openings: dict[str, _Position] = {}
+    reports: dict[str, Report] = {}
+    fees: dict[str, list[Decimal | None]] = {}
     charges = []
     pending = []
     unallocated = set()
@@ -472,7 +215,7 @@ def _project(account, as_of, history, effective):
     for event in effective:
         if isinstance(event, Charge):
             view = normalize_charge(event)
-            movement = movements.get(event.movement_id)
+            movement = None if event.movement_id is None else movements.get(event.movement_id)
             if (movement is None or movement.key != event.key
                     or movement.stamp.competence != event.stamp.competence):
                 view = replace(view, recognized=None, difference=None)
@@ -488,7 +231,7 @@ def _project(account, as_of, history, effective):
                     pending.append(event.id)
             charges.append(view)
         elif isinstance(event, Report):
-            movement = movements.get(event.reduction_id)
+            movement = None if event.reduction_id is None else movements.get(event.reduction_id)
             if movement is None or movement.kind is not MovementKind.REDUCTION:
                 pending.append(event.id)
                 unallocated.add(event.stamp.competence)
@@ -538,11 +281,11 @@ def _project(account, as_of, history, effective):
 class Journal:
     records: tuple[Movement | Charge | Report, ...] = ()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         _require(type(self.records) is tuple, 'INVALID_INPUT', 'records')
         _effective(self.records)
 
-    def append(self, *records):
+    def append(self, *records: Movement | Charge | Report) -> Journal:
         previous = {(item.key.account, item.id): item for item in self.records}
         additional = []
         for record in records:
@@ -555,7 +298,7 @@ class Journal:
             additional.append(record)
         return Journal((*self.records, *additional))
 
-    def snapshot(self, account, *, as_of):
+    def snapshot(self, account: str, *, as_of: datetime) -> Reconciliation:
         _label(account, 'account')
         _instant(as_of, 'as_of')
         history = tuple(item for item in self.records

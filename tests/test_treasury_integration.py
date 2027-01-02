@@ -12,6 +12,7 @@ from strategos import Config, Costs
 from strategos.operations import Operations
 from strategos.tax_provision import TaxPolicy
 from strategos.treasury import Allocation, MoneyObservation, TreasuryError
+from strategos.tariff_profile import PROFILE
 from strategos.treasury_integration import IntegratedTreasury, Pricing, PriceCase
 from test_treasury_domain import NOW, evidence, settings
 
@@ -35,8 +36,6 @@ class IntegrationTests(unittest.TestCase):
         return IntegratedTreasury(self.root, 'conta', session, clock=lambda: self.now)
 
     def test_opening_persists_only_explicit_tariff_profile(self):
-        from strategos.tariff_profile import PROFILE
-
         config = settings(id='fixture')
         equity = MoneyObservation(evidence('patrimonio'), D(2000))
         with self.app() as app:

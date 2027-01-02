@@ -1,4 +1,6 @@
 """Read-only reconstruction from canonical records, plus append-only operator notes."""
+from .data_access import run_query as run_query, run_query_many as run_query_many
+
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -7,9 +9,9 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .communication import _decode
-from .geometry_protocol import geometry
-from .treasury_store import FinancialStore, _dump, _read_wire
+from .communication import _decode as _decode
+from .geometry_protocol import geometry as geometry
+from .treasury_store import FinancialStore as FinancialStore, _dump as _dump, _read_wire as _read_wire
 
 
 NOTE_TYPES = ('Human observation', 'Interpretation', 'Decision', 'Execution',
@@ -19,14 +21,9 @@ FORMAT = 'strategos/trail-query/1'
 
 
 def install(db):
-    db.execute('''CREATE TABLE battle_notes (
-        session TEXT NOT NULL REFERENCES sessions(id), id TEXT NOT NULL,
-        registered TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(session,id)
-    )''')
-    for operation in ('UPDATE', 'DELETE'):
-        db.execute(f"""CREATE TRIGGER battle_notes_no_{operation.lower()}
-            BEFORE {operation} ON battle_notes
-            BEGIN SELECT RAISE(ABORT, 'Historical record is immutable'); END""")
+    run_query(db, 'create_battle_notes')
+    run_query(db, 'trigger_battle_notes_no_update')
+    run_query(db, 'trigger_battle_notes_no_delete')
 
 
 def _instant(value):
@@ -57,10 +54,8 @@ def _entry(origin, identifier, nature, registered, data, *, fact=None, available
 def _operations(db, session):
     scopes = {}
     plans = {}
-    evidence = dict(db.execute('SELECT id,description FROM evidence WHERE session=?', (session,)))
-    for raw, registered, batch, position in db.execute(
-            'SELECT m.original,b.applied_at,m.batch,m.position FROM messages m JOIN batches b ON b.id=m.batch '
-            'WHERE m.session=? ORDER BY m.batch,m.position', (session,)):
+    evidence = dict(run_query(db, 'select_evidence', (session,)))
+    for raw, registered, batch, position in run_query(db, 'select_messages', (session,)):
         message = _decode(raw)
         digest = sha256(raw.encode('utf-8')).hexdigest()
         data = message['data']
@@ -106,8 +101,7 @@ def _financial(db, account):
                  amend='AUTHORIZATION_REVISION', fact='FINANCIAL_FACT',
                  external='EXTERNAL_FINANCIAL_FACT', journal='FINANCIAL_RECONCILIATION',
                  policy='FINANCIAL_POLICY', blocked='FINANCIAL_BLOCK')
-    for command, kind, raw, registered, seal, version in db.execute(
-            'SELECT command_id,kind,body,applied_at,digest,version FROM events WHERE account=? ORDER BY version', (account,)):
+    for command, kind, raw, registered, seal, version in run_query(db, 'select_events', (account,)):
         values = _read_wire(json.loads(raw))
         if kind == 'open':
             financial_session = values[0].id
@@ -138,22 +132,13 @@ def _financial(db, account):
 def _entries(db, account, session):
     operations = list(_operations(db, session))
     by_id = {row['record']: row for row in operations if row['asset']}
-    links = {ref: by_id[identifier] for identifier, financial, movement in db.execute(
-        '''SELECT id,financial_fact,movement FROM integration_fact_events e WHERE account=?
-           AND seq=(SELECT MAX(seq) FROM integration_fact_events x WHERE x.account=e.account AND x.id=e.id)''',
-        (account,))
+    links = {ref: by_id[identifier] for identifier, financial, movement in run_query(db, 'select_integration_fact_events_2', (account,))
              if identifier in by_id for ref in (financial, movement) if ref}
-    for identifier, commitment in db.execute(
-            '''SELECT intent,commitment FROM integration_reservation_events e WHERE account=?
-               AND seq=(SELECT MAX(seq) FROM integration_reservation_events x
-                        WHERE x.account=e.account AND x.commitment=e.commitment)''', (account,)):
+    for identifier, commitment in run_query(db, 'select_integration_reservation_events', (account,)):
         if identifier in by_id:
             links[commitment] = by_id[identifier]
     divergences = []
-    for identifier, reason, resolved in db.execute(
-            '''SELECT id,reason,resolved_by FROM integration_fact_events e WHERE account=? AND reason IS NOT NULL
-               AND seq=(SELECT MAX(seq) FROM integration_fact_events x WHERE x.account=e.account AND x.id=e.id)''',
-            (account,)):
+    for identifier, reason, resolved in run_query(db, 'select_integration_fact_events', (account,)):
         if identifier in by_id:
             source = by_id[identifier]
             divergences.append(_entry('conciliacao', identifier, 'FINANCIAL_DIVERGENCE', source['recorded_at'],
@@ -163,8 +148,7 @@ def _entries(db, account, session):
                                       refs=[source['id'], *([resolved] if resolved else [])]))
     yield from operations
     yield from divergences
-    integrations = {command: (payload, version) for command, payload, version in db.execute(
-        'SELECT command,body,version FROM integration_commands WHERE account=?', (account,))}
+    integrations = {command: (payload, version) for command, payload, version in run_query(db, 'select_integration_commands', (account,))}
     for row in _financial(db, account):
         command = row['record'].rsplit('/', 1)[0]
         integration = integrations.get(command)
@@ -177,8 +161,7 @@ def _entries(db, account, session):
             row.update({key: link[key] for key in ('asset', 'plan', 'revision', 'scenarios')})
             row['references'].append(link['id'])
         yield row
-    for sequence, asset, raw in db.execute(
-            'SELECT seq,asset,body FROM integration_prices WHERE account=?', (account,)):
+    for sequence, asset, raw in run_query(db, 'select_integration_prices', (account,)):
         values = json.loads(raw)
         proof = values[3]['value']
         yield _entry('precificacao', sequence, 'COSTS_AND_SCENARIOS', proof['recorded_at']['value'],
@@ -186,11 +169,7 @@ def _entries(db, account, session):
                           ideal=values[6], conservative=values[7], adverse=values[8], parameters=values[9:]),
                      fact=proof['observed_at']['value'], asset=asset)
     geometries = []
-    for identifier, asset, plan, revision, scenario, initial, target, source, observed, registered, expires, raw in db.execute(
-            'SELECT g.id,g.asset,g.plan,g.revision,g.scenario,g.reference,g.target,g.source,g.observed,'
-            'g.recorded,g.expires,w.raw FROM integration_geometry g LEFT JOIN integration_geometry_wire w '
-            'ON w.account=g.account AND w.session=g.session AND w.id=g.id WHERE g.account=? AND g.session=?',
-            (account, session)):
+    for identifier, asset, plan, revision, scenario, initial, target, source, observed, registered, expires, raw in run_query(db, 'select_integration_geometry', (account, session)):
         message = _decode(raw) if raw else None
         geometries.append(_entry('geometry', identifier, 'GEOMETRY', registered,
                                  dict(reference=initial, objective=target, source=source, valid_until=expires, message=message),
@@ -198,8 +177,7 @@ def _entries(db, account, session):
                                  corrects=message.get('corrects') if message else None))
     yield from geometries
     yield from _movement(operations, geometries)
-    for identifier, registered, raw in db.execute(
-            'SELECT id,registered,body FROM battle_notes WHERE session=?', (session,)):
+    for identifier, registered, raw in run_query(db, 'select_battle_notes', (session,)):
         note = json.loads(raw)
         yield _entry('operator' if note['nature'] != 'FINANCIAL_BLOCK' else 'strategos',
                      identifier, note['nature'], registered, note, fact=note.get('occurred_at'),
@@ -270,7 +248,7 @@ def query(db, session, *, asset=None, plan=None, scenario=None, nature=None, sel
           day=None, known_at=None, zone=timezone.utc, limit=200):
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError('The limit must be between 1 and 1,000 records.')
-    binding = db.execute('SELECT account FROM integration_accounts WHERE session=?', (session,)).fetchone()
+    binding = run_query(db, 'select_integration_accounts', (session,)).fetchone()
     if binding is None:
         raise ValueError('Unknown operational session.')
     selected = frozenset(selected) if selected is not None else None
@@ -314,8 +292,8 @@ def read_context(database, session, *, asset=None, plan=None, scenario=None, nat
         raise ValueError('A consulta externa exige asset, plan, nature ou registros selecionados.')
     db = sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)
     try:
-        db.execute('PRAGMA query_only = ON')
-        db.execute('BEGIN')
+        run_query(db, 'pragma_query_only_on')
+        run_query(db, 'begin')
         return query(db, session, asset=asset, plan=plan, scenario=scenario, nature=nature,
                      selected=selected, day=day, known_at=known_at, zone=zone, limit=limit)
     finally:
@@ -362,11 +340,10 @@ def append_note(db, session, identifier, registered, nature, text, *, reference=
     if assets:
         body['assets'] = sorted(set(assets))
     raw = json.dumps(body, sort_keys=True, ensure_ascii=False)
-    existing = db.execute('SELECT body FROM battle_notes WHERE session=? AND id=?',
-                          (session, identifier)).fetchone()
+    existing = run_query(db, 'select_battle_notes_2', (session, identifier)).fetchone()
     if existing:
         if existing[0] != raw:
             raise ValueError('A different record already exists with that identifier.')
         return identifier
-    db.execute('INSERT INTO battle_notes VALUES (?,?,?,?)', (session, identifier, registered, raw))
+    run_query(db, 'insert_battle_notes', (session, identifier, registered, raw))
     return identifier

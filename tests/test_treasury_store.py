@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
+import time
 import unittest
 
 from strategos.treasury import Allocation, Coverage, MarginBasis, MarginObservation, MoneyObservation, TreasuryError
@@ -18,7 +19,7 @@ from strategos.treasury_store import (
     BlockedAuthorization, ExternalLimit, Fact, FactKind, FinancialStore, Terms, backup, restore,
 )
 from strategos.tax_provision import TaxPolicy
-from strategos.reconciliation import Stamp
+from strategos.reconciliation import Reversal, Stamp
 from test_reconciliation import movement, report, stamp
 from test_treasury_domain import NOW, NEXT, evidence, settings
 
@@ -109,6 +110,83 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(state.financial.margin.usable, D(4100))
         with self.store() as db:
             self.assertEqual(db.view(ACCOUNT), state)
+
+    def test_cancel_update_after_confirmation_is_flagged_without_reopening_request(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('cancel', 'a', FactKind.CANCEL, self.now))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('late-request', 'a', FactKind.REQUEST_CANCEL, self.now))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertTrue(commitment.cancelled)
+            self.assertFalse(commitment.cancellation_requested)
+            self.assertIn('UPDATE_AFTER_CANCEL', commitment.violations)
+
+    def test_cancel_updates_after_full_fill_do_not_change_commitment_state(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            flow = resources(24, 160, 400)
+            db.record_fact(ACCOUNT, Fact('fill-all', 'a', FactKind.FILL, self.now, quantity=100,
+                                         transferred=flow, actual=flow))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('request-after-fill', 'a', FactKind.REQUEST_CANCEL, self.now))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('cancel-after-fill', 'a', FactKind.CANCEL, self.now))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertFalse(commitment.cancelled)
+            self.assertFalse(commitment.cancellation_requested)
+            self.assertEqual((commitment.pending_quantity, commitment.open_quantity), (0, 100))
+            self.assertIn('UPDATE_ON_FILLED_ORDER', commitment.violations)
+            self.assertNotIn('FILL_ABOVE_AUTHORIZED_BALANCE', commitment.violations)
+
+    def test_multiple_fills_are_counted_when_amending_remaining_quantity(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            first_at = NOW + timedelta(minutes=1)
+            self.now = first_at
+            db.record_fact(ACCOUNT, Fact(
+                'first-fill', 'a', FactKind.FILL, first_at, quantity=20,
+                transferred=resources(12, 80, 200), actual=resources(12, 80, 200),
+            ))
+            second_at = first_at + timedelta(minutes=1)
+            self.now = second_at
+            db.record_fact(ACCOUNT, Fact(
+                'second-fill', 'a', FactKind.FILL, second_at, quantity=30,
+                transferred=resources(18, 120, 300), actual=resources(18, 120, 300),
+            ))
+            self.now = second_at + timedelta(minutes=1)
+            db.amend(
+                'resize-after-fills', ACCOUNT, proposal(quantity=120, risk=30, margin=200, exposure=500), limit(),
+                expected_version=db.view(ACCOUNT).version,
+            )
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertEqual(
+                (commitment.selected_quantity, commitment.pending_quantity, commitment.open_quantity),
+                (120, 70, 50),
+            )
+
+    def test_missing_transfer_keeps_pending_allocation_unknown(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact(
+                'fill-without-transfer', 'a', FactKind.FILL, self.now, quantity=10,
+                actual=resources(6, 40, 100),
+            ))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertEqual((commitment.pending_quantity, commitment.open_quantity), (90, 10))
+            self.assertIn('UNDETERMINED_TRANSFER', commitment.violations)
+            self.assertIsNone(commitment.pending.risk)
 
     def test_restart_idempotent_no_reuse_and_closing_preserves_commitment(self):
         with self.store() as db:
@@ -255,12 +333,23 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(first.provision(policy.month).net, D(-20))
         with self.store() as db:
             self.assertEqual(db.view(ACCOUNT), first)
-            corrected = replace(reduction, id='correcao', price=D('8.80'), supersedes='perda',
-                                stamp=stamp(2, late=1))
-            db.reconcile('ajuste', ACCOUNT, corrected)
+            direct_correction = replace(reduction, id='correcao-direta', price=D('8.80'),
+                                        supersedes=reduction.id, stamp=stamp(2, late=1))
+            with self.assertRaisesRegex(TreasuryError, 'CLOSED_RECORD_REQUIRES_REVERSAL'):
+                db.reconcile('ajuste-sem-estorno', ACCOUNT, direct_correction)
+            reversal = Reversal('estorno-perda', reduction.id, reduction.key,
+                                stamp(2, late=1), 'corrected-result')
+            corrected = replace(reduction, id='correcao', price=D('8.80'), supersedes=None,
+                                stamp=stamp(3, late=1))
+            db.reconcile('ajuste', ACCOUNT, reversal, corrected)
             state = db.view(ACCOUNT)
             self.assertEqual(state.financial.risk.consumed, D(0))
             self.assertEqual(state.provision(policy.month).net, D(-12))
+            self.assertIn(reduction, state.reconciliation.history)
+            self.assertIn(reversal, state.reconciliation.history)
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT), state)
+            self.assertTrue(db.replay(ACCOUNT)[2])
             self.assertEqual(db.view(ACCOUNT, version=first.version).provision(policy.month).net, D(-20))
 
     def test_live_losses_survive_restart_and_unreconciled_loss_blocks_commitment(self):
@@ -359,6 +448,93 @@ class StoreTests(unittest.TestCase):
             self.reserve(db)
             self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
 
+    def test_killed_writer_releases_busy_lock_for_waiting_financial_transaction(self):
+        with self.store() as db:
+            self.start(db)
+            before = db.view(ACCOUNT)
+
+        writer_ready = self.path.with_suffix('.writer-ready')
+        contender_started = self.path.with_suffix('.contender-started')
+        writer_script = (
+            'import sqlite3, time\n'
+            f'connection = sqlite3.connect({str(self.path)!r}, timeout=15)\n'
+            'connection.execute("BEGIN IMMEDIATE")\n'
+            'connection.execute("INSERT INTO events(account,version,command_id,kind,body,applied_at,digest,actor) '
+            'VALUES (?,?,?,?,?,?,?,?)", ("conta", 99, "crash-mid-contention", "reserve", "[]", '
+            '"2026-12-10T00:00:00+00:00", "x", "human"))\n'
+            f'open({str(writer_ready)!r}, "w").close()\n'
+            'time.sleep(60)\n'
+        )
+        contender_script = (
+            f'open({str(contender_started)!r}, "w").close()\n'
+            'from datetime import date, datetime, timedelta, timezone\n'
+            'from decimal import Decimal\n'
+            'from strategos.treasury import Evidence, MarginBasis, MarginObservation, SessionConfig, Verification\n'
+            'from strategos.treasury_store import FinancialStore\n'
+            'now = datetime.fromisoformat("2026-12-10T10:00:00-03:00")\n'
+            'proof = Evidence("margin", "fixture", now, now, "v1", "explicit validity", '
+            'now + timedelta(hours=3), Verification.VALID)\n'
+            'config = SessionConfig("session", "conta", date(2026, 12, 10), '
+            'MarginObservation(proof, MarginBasis.GROSS, Decimal(5000)), Decimal(500), '
+            'Decimal(150), Decimal(100), Decimal(80), account_timezone=timezone(timedelta(hours=-3)))\n'
+            f'with FinancialStore({str(self.path)!r}, clock=lambda: now) as db:\n'
+            '    db.close_session("contended-close", "conta", "session")\n'
+        )
+        writer = subprocess.Popen([sys.executable, '-c', writer_script],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        contender = None
+        try:
+            deadline = time.monotonic() + 5
+            while not writer_ready.exists() and writer.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(writer_ready.exists(), 'writer did not acquire BEGIN IMMEDIATE')
+
+            contender = subprocess.Popen([sys.executable, '-c', contender_script],
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            deadline = time.monotonic() + 5
+            while not contender_started.exists() and contender.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            if not contender_started.exists():
+                output, error = contender.communicate(timeout=1)
+                self.fail(f'contending process did not start: {error or output}')
+            time.sleep(.25)
+            if contender.poll() is not None:
+                output, error = contender.communicate()
+                self.fail(f'contender exited while writer held lock: {error or output}')
+
+            writer.terminate()
+            writer.wait(timeout=5)
+            output, error = contender.communicate(timeout=20)
+            self.assertEqual(contender.returncode, 0, error or output)
+        finally:
+            if writer.poll() is None:
+                writer.kill()
+                writer.wait(timeout=5)
+            if contender is not None and contender.poll() is None:
+                contender.kill()
+                contender.wait(timeout=5)
+
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT).version, before.version + 1)
+            self.assertEqual([row[1] for row in db.history(ACCOUNT)],
+                             ['abertura', 'patrimonio', 'contended-close'])
+            self.assertEqual(db.history(ACCOUNT)[-1][2], 'close')
+            self.assertEqual(db._db.execute('PRAGMA busy_timeout').fetchone(), (15000,))
+
+    def test_event_and_checkpoint_history_rows_reject_sql_updates_and_deletes(self):
+        with self.store() as db:
+            self.start(db)
+        statements = (
+            ('UPDATE events SET actor=? WHERE account=? AND version=1', ('tamper', ACCOUNT)),
+            ('DELETE FROM events WHERE account=? AND version=1', (ACCOUNT,)),
+            ('UPDATE checkpoints SET state=? WHERE account=? AND version=1', ('{}', ACCOUNT)),
+            ('DELETE FROM checkpoints WHERE account=? AND version=1', (ACCOUNT,)),
+        )
+        for statement, params in statements:
+            with self.subTest(statement=statement), closing(sqlite3.connect(self.path)) as connection, connection:
+                with self.assertRaisesRegex(sqlite3.IntegrityError, 'FINANCIAL_HISTORY_APPEND_ONLY'):
+                    connection.execute(statement, params)
+
     def test_concurrent_writers_on_the_same_commitment(self):
         with self.store() as db:
             self.start(db)
@@ -386,6 +562,7 @@ class StoreTests(unittest.TestCase):
             self.start(db)
             self.reserve(db)
         with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute('DROP TRIGGER financial_checkpoints_no_update')
             connection.execute("UPDATE checkpoints SET state='{}' WHERE version=3")
         with self.store() as db:
             with self.assertRaisesRegex(TreasuryError, 'INCONSISTENT_PROJECTION'):

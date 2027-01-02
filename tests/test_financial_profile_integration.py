@@ -52,6 +52,26 @@ class FinancialProfileIntegration(unittest.TestCase):
             app.confirm_opening(app.preview_opening(config, equity, tariff_profile=PROFILE.id), authorized=True)
             self.assertEqual(app.tariff_cost(config, 'WINZ26', 1), ('UNDETERMINED', None))
 
+    def test_expired_account_tariff_blocks_calculation_instead_of_reusing_saved_rate(self):
+        f = self.fixture
+        with f.app() as app:
+            f.start(app, tariff_profile=PROFILE.id)
+            month = f.now.date().replace(day=1)
+            expires = f.now + timedelta(minutes=1)
+            proof = replace(evidence('tarifa-expirada', valid_until=expires),
+                            observed_at=f.now, recorded_at=f.now)
+            terms = AccountTariff(proof, 'VALE3', 1, 'share', month, D(0), D(0), D(0), D(0))
+            app.publish_account_tariff(terms, authorized=True)
+            f.now = expires + timedelta(seconds=1)
+
+            basis, costs = app.tariff_cost(settings(id='fixture'), 'VALE3', 1)
+            quote = f.quote(app)
+
+        self.assertEqual((basis, costs), ('UNDETERMINED', None))
+        self.assertIn('UNDETERMINED_TARIFF', quote.reasons)
+        self.assertIsNone(quote.calculation)
+        self.assertIsNone(quote.allocation)
+
     def test_profile_estimate_blocks_reserve_and_reconciliation_uses_confirmed_costs(self):
         f = self.fixture
         with f.app() as app:

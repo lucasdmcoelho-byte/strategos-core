@@ -26,6 +26,7 @@ from .communication import (
 )
 from .communication_types import Preview, ReviewItem
 from .json_types import as_list, as_object, as_text
+from .settings import SQLITE_BUSY_TIMEOUT_SECONDS
 
 
 
@@ -109,7 +110,7 @@ class Radar:
         if synthetic_calculator and self.database.resolve() == DEFAULT_DATABASE.resolve():
             raise ValueError('Use a separate database for the synthetic calculator.')
         self.database.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.database)
+        self._db = sqlite3.connect(self.database, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
         try:
             run_query(self._db, 'pragma_foreign_keys_on')
             _initialize(self._db)

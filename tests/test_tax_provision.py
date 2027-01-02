@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 import unittest
 
-from strategos.reconciliation import Journal
+from strategos.reconciliation import Journal, Reversal
 from strategos.tax_provision import TaxEvidence, TaxPolicy, estimate_projected, project_month
 from test_reconciliation import AS_OF, DAY, START, LONG, PositionKey, movement, report, stamp
 
@@ -65,9 +65,10 @@ class TaxTests(unittest.TestCase):
     def test_T27_previous_period_correction_stays_on_economic_date(self):
         old = day_records(1, '-20')
         prior = Journal().append(*old)
-        correction = replace(old[-1], id='ajuste-antigo', amount=D(-12), supersedes=old[-1].id,
-                             stamp=stamp(12, late=40))
-        corrected = prior.append(correction)
+        reversal = Reversal('estorno-antigo', old[-1].id, old[-1].key, stamp(12, late=40), 'correction')
+        correction = replace(old[-1], id='ajuste-antigo', amount=D(-12), supersedes=None,
+                             stamp=stamp(13, late=40))
+        corrected = prior.append(reversal, correction)
         before = prior.snapshot('conta', as_of=AS_OF)
         after = corrected.snapshot('conta', as_of=START + timedelta(days=41))
         self.assertEqual([x.amount for x in before.risk_inputs(DAY)[0]], [D(20)])

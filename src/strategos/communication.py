@@ -1,7 +1,7 @@
 """Candidate offline JSON boundary and in-memory protocol proof."""
 from __future__ import annotations
 
-
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -10,12 +10,17 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from typing import NoReturn, cast
 
 from .calculation_transfer import calculate as calculate
 from .calculation_transfer_types import LocalProfile as LocalProfile
-from .communication_types import Application as Application, CommunicationError as CommunicationError, Preview as Preview, ReviewItem as ReviewItem, _State as _State
-from collections.abc import Iterable
-from typing import NoReturn, cast
+from .communication_types import (
+    Application as Application,
+    CommunicationError as CommunicationError,
+    Preview as Preview,
+    ReviewItem as ReviewItem,
+    _State as _State,
+)
 
 from .json_types import as_list, as_object, as_text
 from .wire import normalize_message as normalize_message
@@ -46,8 +51,6 @@ def _content_hash(message: dict[str, object]) -> str:
     # decisions; only an exact duplicate packet inside the window is collapsed.
     canonical = json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     return sha256(canonical.encode('utf-8')).hexdigest()
-
-
 
 
 def _error(code: str, path: str, detail: str) -> NoReturn:
@@ -276,14 +279,6 @@ def validate(raw: str) -> dict[str, object]:
     typed = message
     _validate_values(typed)
     return typed
-
-
-
-
-
-
-
-
 
 
 def _timestamp_order(earlier: datetime, later: datetime, path: str) -> None:

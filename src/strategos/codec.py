@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import TypeAlias, cast
 from zoneinfo import ZoneInfo
 
-from .reconciliation_types import Charge as Charge, CostComponent as CostComponent, Movement as Movement, MovementKind as MovementKind, PositionKey as PositionKey, Report as Report, ResultBase as ResultBase, Stamp as Stamp
+from .reconciliation_types import Charge as Charge, CostComponent as CostComponent, Movement as Movement, MovementKind as MovementKind, PositionKey as PositionKey, Report as Report, Reversal as Reversal, ResultBase as ResultBase, Stamp as Stamp
 from .store_types import ExternalLimit as ExternalLimit, Fact as Fact, FactKind as FactKind, Terms as Terms
 from .tax_types import TaxEvidence as TaxEvidence, TaxPolicy as TaxPolicy
 from .treasury_types import (
@@ -29,7 +29,7 @@ WireValue: TypeAlias = WireScalar | list['WireValue'] | dict[str, 'WireValue']
 
 _RECORDS = {cls.__name__: cls for cls in (
     Allocation, Coverage, Evidence, MarginObservation, MoneyObservation, SessionConfig, Terms,
-    ExternalLimit, Fact, Stamp, PositionKey, Movement, CostComponent, Charge, Report, TaxEvidence, TaxPolicy,
+    ExternalLimit, Fact, Stamp, PositionKey, Reversal, Movement, CostComponent, Charge, Report, TaxEvidence, TaxPolicy,
 )}
 _ENUMS = {cls.__name__: cls for cls in (MarginBasis, Verification, FactKind, MovementKind, ResultBase)}
 

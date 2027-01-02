@@ -6,6 +6,8 @@ build/
 dist/
 *.egg-info/
 .pytest_cache/
+.mutmut-cache/
+.coverage
 *.db
 *.db-journal
 *.sqlite

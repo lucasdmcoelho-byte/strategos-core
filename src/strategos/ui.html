@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>STRATEGOS — Simulador</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1118;
+      --panel: #121a24;
+      --panel-raised: #172230;
+      --border: #263445;
+      --text: #edf3fa;
+      --muted: #9aaabd;
+      --accent: #73e0b2;
+      --accent-dark: #14392f;
+      --warning: #f0c878;
+      --danger: #ff9a91;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
+    .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+    aside { padding: 28px 18px; border-right: 1px solid var(--border); background: #0f151e; }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 0 10px 32px; }
+    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--accent); color: #0c211a; font-weight: 900; }
+    .brand-name { font-size: 15px; font-weight: 800; letter-spacing: .13em; }
+    .brand-sub { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .nav-label { padding: 0 12px 9px; color: #77869a; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    .nav-item { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border: 1px solid transparent; border-radius: 9px; color: var(--text); font-size: 13px; }
+    .nav-item.active { border-color: #244b3e; background: #152820; color: var(--accent); }
+    .nav-icon { width: 18px; text-align: center; font-size: 16px; }
+    .local-status { margin: 34px 8px 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+    .status-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
+    main { width: min(1120px, 100%); margin: 0 auto; padding: 34px clamp(20px, 4vw, 52px) 48px; }
+    .topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 34px; }
+    .eyebrow { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .top-pill { padding: 7px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    h1 { margin: 0; font-size: clamp(27px, 4vw, 38px); letter-spacing: -.035em; line-height: 1.1; }
+    .intro { max-width: 650px; margin: 12px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+    .notice { display: flex; gap: 12px; margin-bottom: 24px; padding: 14px 16px; border: 1px solid #55472b; border-radius: 10px; background: #241f15; color: #e8d6ae; font-size: 12px; line-height: 1.55; }
+    .notice strong { color: var(--warning); }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); gap: 18px; align-items: start; }
+    .panel { border: 1px solid var(--border); border-radius: 13px; background: var(--panel); overflow: hidden; }
+    .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 21px 16px; border-bottom: 1px solid var(--border); }
+    .panel-head h2 { margin: 0; font-size: 15px; }
+    .panel-head p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    form { padding: 18px 21px 21px; }
+    .section-label { margin: 16px 0 10px; color: #aab8c8; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .section-label:first-child { margin-top: 0; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .field { min-width: 0; }
+    .field.wide { grid-column: 1 / -1; }
+    label { display: block; margin-bottom: 6px; color: #cbd6e2; font-size: 11px; font-weight: 600; }
+    input, select { width: 100%; min-height: 39px; padding: 9px 10px; border: 1px solid #344456; border-radius: 7px; outline: none; background: #0d141d; color: var(--text); font: inherit; font-size: 12px; }
+    input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px #73e0b222; }
+    input::placeholder { color: #657487; }
+    .help { margin-top: 5px; color: #8594a7; font-size: 10px; line-height: 1.4; }
+    .provision-box { margin-top: 14px; padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: #0f161f; }
+    .provision-box .fields { margin-top: 11px; }
+    .button-row { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+    button { min-height: 42px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--accent); color: #092118; cursor: pointer; font: inherit; font-size: 12px; font-weight: 800; }
+    button:hover { background: #9aefcc; }
+    button:disabled { cursor: wait; opacity: .65; }
+    .button-note { color: var(--muted); font-size: 10px; }
+    .result-content { min-height: 220px; padding: 20px; }
+    .empty { display: grid; place-items: center; min-height: 230px; color: var(--muted); text-align: center; font-size: 12px; line-height: 1.6; }
+    .empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 12px; border: 1px solid var(--border); border-radius: 13px; color: var(--accent); font-size: 20px; }
+    .result-status { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 16px; padding: 6px 9px; border-radius: 999px; background: var(--accent-dark); color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .07em; }
+    .result-status.warn { background: #302719; color: var(--warning); }
+    .result-status.error { background: #351e20; color: var(--danger); }
+    .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .metric { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-raised); }
+    .metric-label { color: var(--muted); font-size: 10px; }
+    .metric-value { margin-top: 7px; overflow-wrap: anywhere; font-size: 16px; font-weight: 750; }
+    .reasons { margin-top: 12px; padding: 12px; border-radius: 8px; background: #0e151e; color: #c2cedb; font-size: 11px; line-height: 1.55; }
+    .reasons strong { display: block; margin-bottom: 5px; color: var(--warning); }
+    details { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 13px; }
+    summary { color: #bac7d5; cursor: pointer; font-size: 11px; }
+    pre { max-height: 300px; overflow: auto; padding: 12px; border-radius: 8px; background: #0b1118; color: #b7c8d8; font-size: 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .error-message { padding: 12px; border: 1px solid #633432; border-radius: 8px; background: #2a191b; color: #ffc1ba; font-size: 12px; line-height: 1.5; }
+    .footnote { margin: 15px 2px 0; color: #7f8da0; font-size: 10px; line-height: 1.5; }
+    @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } aside { display: none; } main { padding-top: 24px; } }
+    @media (max-width: 680px) { .workspace { grid-template-columns: 1fr; } .topline { margin-bottom: 24px; } .fields { grid-template-columns: 1fr; } .field.wide { grid-column: auto; } .panel-head, form { padding-left: 16px; padding-right: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside aria-label="Navegação principal">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">S</div>
+        <div><div class="brand-name">STRATEGOS</div><div class="brand-sub">Núcleo de decisão</div></div>
+      </div>
+      <div class="nav-label">Ferramentas</div>
+      <div class="nav-item active"><span class="nav-icon" aria-hidden="true">◈</span>Simulador financeiro</div>
+      <div class="local-status"><span class="status-dot"></span>Processamento local<br>Os cálculos usam o núcleo Python determinístico.</div>
+    </aside>
+    <main>
+      <div class="topline">
+        <div class="eyebrow">STRATEGOS / SIMULADOR</div>
+        <div class="top-pill"><span class="status-dot"></span>Offline · sem corretora</div>
+      </div>
+      <h1>Decisões melhores começam com contas reproduzíveis.</h1>
+      <p class="intro">Explore quantidade, objetivo, deslocamento, risco e capital usando aritmética decimal exata. Ajuste os parâmetros do cenário e veja os limites e resultados calculados pelo núcleo STRATEGOS.</p>
+      <div class="notice"><div aria-hidden="true">ⓘ</div><div><strong>Simulação, não ordem.</strong> Esta interface não conecta a corretoras, não envia ordens e não gera recomendações de compra ou venda. Informe custos e provisões conforme sua própria configuração; os resultados não são homologados para uso com capital real.</div></div>
+
+      <div class="workspace">
+        <section class="panel" aria-labelledby="input-title">
+          <div class="panel-head"><div><h2 id="input-title">Parâmetros do cenário</h2><p>Valores de exemplo são sintéticos e podem ser editados.</p></div></div>
+          <form id="calc-form">
+            <div class="section-label">Modalidade</div>
+            <div class="field">
+              <label for="mode">Tipo de cálculo</label>
+              <select id="mode" name="mode">
+                <option value="quantity">Por quantidade</option>
+                <option value="objective">Por objetivo líquido</option>
+                <option value="displacement">Por deslocamento</option>
+                <option value="risk">Por risco</option>
+                <option value="capital">Por capital</option>
+              </select>
+            </div>
+
+            <div class="section-label">Instrumento e operação</div>
+            <div class="fields">
+              <div class="field">
+                <label for="direction">Direção</label>
+                <select id="direction" name="direction"><option value="buy">Compra</option><option value="sell">Venda</option></select>
+              </div>
+              <div class="field"><label for="entry">Preço de entrada</label><input id="entry" name="entry" inputmode="decimal" value="10" required></div>
+              <div class="field"><label for="exit">Preço de saída</label><input id="exit" name="exit" inputmode="decimal" value="10.05" required></div>
+              <div class="field"><label for="lot">Lote mínimo</label><input id="lot" name="lot" inputmode="numeric" value="100" required></div>
+              <div class="field"><label for="tick">Variação mínima (tick)</label><input id="tick" name="tick" inputmode="decimal" value="0.01" required></div>
+              <div class="field"><label for="max_quantity">Quantidade máxima</label><input id="max_quantity" name="max_quantity" inputmode="numeric" value="1000000" required></div>
+              <div class="field"><label for="max_price">Preço máximo permitido</label><input id="max_price" name="max_price" inputmode="decimal" value="1000" required></div>
+            </div>
+
+            <div class="section-label">Custos estimados</div>
+            <div class="fields">
+              <div class="field"><label for="fixed_cost">Custo fixo (R$)</label><input id="fixed_cost" name="fixed_cost" inputmode="decimal" value="2" required></div>
+              <div class="field"><label for="bilateral_rate">Taxa bilateral (fração)</label><input id="bilateral_rate" name="bilateral_rate" inputmode="decimal" value="0.0001" required><div class="help">Ex.: 0,0001 equivale a 0,01% por lado.</div></div>
+            </div>
+
+            <div class="section-label">Parâmetros desta modalidade</div>
+            <div id="mode-fields" class="fields"></div>
+
+            <div class="provision-box">
+              <div class="field">
+                <label for="provision_type">Provisão simulada</label>
+                <select id="provision_type" name="provision_type">
+                  <option value="none">Não informada</option>
+                  <option value="fixed">Valor fixo em R$</option>
+                  <option value="rate">Percentual sobre o resultado líquido</option>
+                </select>
+                <div class="help">Sem provisão configurada, o núcleo mantém o resultado líquido após provisão como indeterminado quando necessário.</div>
+              </div>
+              <div id="provision-fields" class="fields"></div>
+            </div>
+            <div class="button-row"><button id="submit-button" type="submit">Calcular cenário <span aria-hidden="true">→</span></button><span class="button-note">Nenhuma entrada é salva.</span></div>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="result-title">
+          <div class="panel-head"><div><h2 id="result-title">Resultado da simulação</h2><p>Resposta do núcleo, com valores decimais preservados.</p></div></div>
+          <div id="result" class="result-content" aria-live="polite">
+            <div class="empty"><div><div class="empty-icon" aria-hidden="true">⌁</div>Configure os parâmetros e execute uma simulação.<br>O resultado aparecerá aqui.</div></div>
+          </div>
+        </section>
+      </div>
+      <p class="footnote">Interface local para apoio à decisão. Confirme dados, custos, limites e regras aplicáveis de forma independente antes de qualquer decisão financeira.</p>
+    </main>
+  </div>
+  <script>
+    const form = document.getElementById("calc-form");
+    const mode = document.getElementById("mode");
+    const modeFields = document.getElementById("mode-fields");
+    const provisionType = document.getElementById("provision_type");
+    const provisionFields = document.getElementById("provision-fields");
+    const result = document.getElementById("result");
+    const button = document.getElementById("submit-button");
+    const definitions = {
+      quantity: [
+        ["quantity", "Quantidade a calcular", "500", "integer", true]
+      ],
+      objective: [
+        ["goal", "Objetivo líquido (R$)", "25", "decimal", true]
+      ],
+      displacement: [
+        ["quantity", "Quantidade", "400", "integer", true],
+        ["goal", "Objetivo líquido (R$)", "20", "decimal", true]
+      ],
+      risk: [
+        ["adverse_exit", "Preço de saída adverso", "9.95", "decimal", true],
+        ["trade_budget", "Limite de risco por operação (R$)", "30", "decimal", true],
+        ["daily_budget", "Limite de risco diário (R$)", "30", "decimal", true]
+      ],
+      capital: [
+        ["exposure_budget", "Orçamento de exposição (R$)", "4000", "decimal", true],
+        ["margin_quantity_limit", "Limite de quantidade pela margem", "400", "integer", true],
+        ["liquidity_quantity_limit", "Limite de quantidade pela liquidez", "700", "integer", true],
+        ["adverse_exit", "Preço de saída adverso", "9.95", "decimal", true],
+        ["trade_budget", "Limite de risco por operação (R$)", "30", "decimal", true],
+        ["daily_budget", "Limite de risco diário (R$)", "30", "decimal", true],
+        ["goal", "Objetivo líquido (opcional, R$)", "", "decimal", false],
+        ["selected_quantity", "Quantidade selecionada (opcional)", "400", "integer", false],
+        ["adverse_entry", "Preço de entrada adverso (opcional)", "", "decimal", false],
+        ["exposure_entry", "Preço para exposição (opcional)", "", "decimal", false]
+      ]
+    };
+    const labels = {
+      quantity: "Quantidade", B: "Resultado bruto (R$)", C: "Custos (R$)", N: "Resultado líquido (R$)",
+      L: "Após provisão (R$)", required_quantity: "Quantidade necessária", displacement: "Deslocamento por unidade (R$)",
+      exit_price: "Preço de saída calculado", risk_quantity: "Quantidade pelo risco", estimated_loss: "Perda estimada (R$)",
+      exposure_quantity: "Quantidade pela exposição", margin_quantity: "Quantidade pela margem",
+      liquidity_quantity: "Quantidade pela liquidez", admissible_quantity: "Quantidade admissível",
+      selected_quantity: "Quantidade selecionada", status: "Status", objective_status: "Status do objetivo",
+      selection_status: "Status da seleção", reason: "Motivo", objective_reason: "Motivo do objetivo",
+      reasons: "Limites ou motivos"
+    };
+    const warningStatuses = new Set(["UNDETERMINED", "ADMISSIBILITY_UNDETERMINED", "GOAL_INCOMPATIBLE", "SELECTED_QUANTITY_EXCESS", "NO_SOLUTION", "OUTSIDE_CALCULABLE_DOMAIN"]);
+
+    function makeField([name, label, value, kind, required]) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "field";
+      const inputType = kind === "integer" ? "numeric" : "decimal";
+      wrapper.innerHTML = `<label for="${name}">${label}</label><input id="${name}" name="${name}" inputmode="${inputType}" autocomplete="off" value="${value}"${required ? " required" : ""}>`;
+      return wrapper;
+    }
+    function updateModeFields() {
+      modeFields.replaceChildren(...definitions[mode.value].map(makeField));
+    }
+    function updateProvisionFields() {
+      const kind = provisionType.value;
+      provisionFields.replaceChildren();
+      if (kind === "fixed") {
+        provisionFields.appendChild(makeField(["provision_value", "Valor da provisão (R$)", "0", "decimal", true]));
+      } else if (kind === "rate") {
+        provisionFields.appendChild(makeField(["provision_percent", "Percentual (%)", "0", "decimal", true]));
+      }
+    }
+    function valueText(value) {
+      if (value === null || value === undefined) return "Indeterminado";
+      if (Array.isArray(value)) return value.length ? value.join(" · ") : "—";
+      if (typeof value === "object") return JSON.stringify(value);
+      return String(value).replace(".", ",");
+    }
+    function metric(label, value) {
+      const card = document.createElement("div");
+      card.className = "metric";
+      const caption = document.createElement("div");
+      caption.className = "metric-label";
+      caption.textContent = label;
+      const data = document.createElement("div");
+      data.className = "metric-value";
+      data.textContent = valueText(value);
+      card.append(caption, data);
+      return card;
+    }
+    function showResult(response) {
+      const data = response.result;
+      result.replaceChildren();
+      const status = data.status || data.objective_status || "CALCULATED";
+      const badge = document.createElement("div");
+      badge.className = "result-status" + (warningStatuses.has(status) ? " warn" : "");
+      badge.textContent = status;
+      result.appendChild(badge);
+
+      const cards = document.createElement("div");
+      cards.className = "metric-grid";
+      const entries = [];
+      for (const [key, value] of Object.entries(data)) {
+        if (key === "calculation" || key === "schema_version" || key.endsWith("_id") || value === null || value === undefined) continue;
+        if (key === "reasons" && Array.isArray(value)) {
+          entries.push([key, value]);
+        } else if (typeof value !== "object") {
+          entries.push([key, value]);
+        }
+      }
+      if (data.calculation && typeof data.calculation === "object") {
+        for (const key of ["B", "C", "N", "L", "reason"]) {
+          if (data.calculation[key] !== null && data.calculation[key] !== undefined) entries.push([key, data.calculation[key]]);
+        }
+      }
+      for (const [key, value] of entries) cards.appendChild(metric(labels[key] || key, value));
+      result.appendChild(cards);
+
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Ver resposta completa (JSON)";
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(response, null, 2);
+      details.append(summary, pre);
+      result.appendChild(details);
+    }
+    function showError(message) {
+      result.replaceChildren();
+      const box = document.createElement("div");
+      box.className = "error-message";
+      box.textContent = message;
+      result.appendChild(box);
+    }
+    mode.addEventListener("change", updateModeFields);
+    provisionType.addEventListener("change", updateProvisionFields);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = "Calculando…";
+      try {
+        const payload = Object.fromEntries(new FormData(form).entries());
+        const response = await fetch("/api/calculate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const body = await response.json();
+        if (!response.ok || !body.ok) throw new Error(body.error || "Não foi possível calcular este cenário.");
+        showResult(body);
+      } catch (error) {
+        showError(error instanceof Error ? error.message : "Erro inesperado ao calcular.");
+      } finally {
+        button.disabled = false;
+        button.innerHTML = 'Calcular cenário <span aria-hidden="true">→</span>';
+      }
+    });
+    updateModeFields();
+    updateProvisionFields();
+  </script>
+</body>
+</html>

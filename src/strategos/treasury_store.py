@@ -1,9 +1,6 @@
 """Financial journal and atomic commitment authorization, independent of the UI."""
 from __future__ import annotations
 
-from .data_access import run_query as run_query, run_query_many as run_query_many
-
-
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from copy import deepcopy as deepcopy_state
@@ -19,19 +16,28 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from .codec import _dump as _dump, _read_wire as _read_wire, _wire as _wire
+from .data_access import run_query as run_query, run_query_many as run_query_many
 from .reconciliation import (
     Charge as Charge,
     CostComponent as CostComponent,
     Journal as Journal,
+    JournalRecord as JournalRecord,
     Movement as Movement,
     MovementKind as MovementKind,
     PositionKey as PositionKey,
     Reconciliation as Reconciliation,
+    Reversal as Reversal,
     Report as Report,
     ResultBase as ResultBase,
     Stamp as Stamp,
 )
-from .settings import CONTEXT as CONTEXT, FINANCIAL_APP_ID as FINANCIAL_APP_ID, FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION, ZERO as ZERO
+from .settings import (
+    CONTEXT as CONTEXT,
+    FINANCIAL_APP_ID as FINANCIAL_APP_ID,
+    FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION,
+    SQLITE_BUSY_TIMEOUT_SECONDS as SQLITE_BUSY_TIMEOUT_SECONDS,
+    ZERO as ZERO,
+)
 from .store_types import (
     BlockedAuthorization as BlockedAuthorization,
     CommitmentView as CommitmentView,
@@ -43,9 +49,11 @@ from .store_types import (
     _known as _known,
     _quantity as _quantity,
 )
-from datetime import date
-
-from .tax_provision import TaxEvidence as TaxEvidence, TaxPolicy as TaxPolicy, project_month as project_month
+from .tax_provision import (
+    TaxEvidence as TaxEvidence,
+    TaxPolicy as TaxPolicy,
+    project_month as project_month,
+)
 from .treasury import (
     Allocation as Allocation,
     Commitment as Commitment,
@@ -67,32 +75,11 @@ from .treasury import (
     risk_data_state as risk_data_state,
 )
 
-
-
-
 _APP_ID = FINANCIAL_APP_ID
 _VERSION = FINANCIAL_SCHEMA_VERSION
 _ZERO = Allocation(ZERO, ZERO, ZERO)
 _UNKNOWN = Allocation(None, None, None)
 _ATTRS = ('risk', 'margin', 'exposure')
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _allocation_math(first: Allocation, second: Allocation, *, subtract: bool = False) -> Allocation:
@@ -110,8 +97,6 @@ def _fits(available: Allocation, request: Allocation) -> bool:
     return _known(available) and _known(request) and all(
         getattr(request, name) <= getattr(available, name) for name in _ATTRS
     )
-
-
 
 
 class _Timeline:
@@ -145,11 +130,16 @@ class _Timeline:
                 started = True
             elif not started and event.kind in (FactKind.REQUEST_CANCEL, FactKind.CANCEL):
                 violations.append('FACT_BEFORE_RESERVATION')
-            elif event.kind is FactKind.REQUEST_CANCEL:
-                requested = True
-            elif event.kind is FactKind.CANCEL:
-                cancelled = True
-                pending_quantity, pending = 0, _ZERO
+            elif event.kind in (FactKind.REQUEST_CANCEL, FactKind.CANCEL):
+                if cancelled:
+                    violations.append('UPDATE_AFTER_CANCEL')
+                elif not pending_quantity:
+                    violations.append('UPDATE_ON_FILLED_ORDER')
+                elif event.kind is FactKind.REQUEST_CANCEL:
+                    requested = True
+                else:
+                    cancelled = True
+                    pending_quantity, pending = 0, _ZERO
             elif event.kind is FactKind.FILL:
                 if not started:
                     violations.append('FACT_BEFORE_RESERVATION')
@@ -208,8 +198,6 @@ class _Timeline:
             sequence = self.fact_order[prior.id]
         self.facts[fact.id] = fact
         self.fact_order[fact.id] = sequence
-
-
 
 
 class _State:
@@ -299,7 +287,7 @@ class _State:
                 for record in data:
                     _require(record.key.account == self.account and _utc(record.stamp.applied_at) <= _utc(at),
                              'RECORD_OUT_OF_SCOPE', record.id)
-                self.journal = self.journal.append(*data)
+                self.journal = self.journal.append(*data, allow_legacy=True)
             elif kind == 'blocked':
                 return
             elif kind == 'policy':
@@ -379,6 +367,17 @@ class _State:
 def _create_financial_tables(db: sqlite3.Connection) -> None:
     run_query(db, 'create_events')
     run_query(db, 'create_checkpoints')
+    _ensure_financial_history_append_only(db)
+
+
+def _ensure_financial_history_append_only(db: sqlite3.Connection) -> None:
+    for statement in (
+        'trigger_events_no_update',
+        'trigger_events_no_delete',
+        'trigger_checkpoints_no_update',
+        'trigger_checkpoints_no_delete',
+    ):
+        run_query(db, statement)
 
 
 def _schema(db: sqlite3.Connection, *, create: bool = False) -> None:
@@ -408,8 +407,9 @@ def _copy_database(source: Path | str, destination: Path | str) -> Path:
         with destination.open('xb'):
             pass
         try:
-            with closing(sqlite3.connect(destination)) as target:
+            with closing(sqlite3.connect(destination, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)) as target:
                 original.backup(target)
+                _ensure_financial_history_append_only(target)
                 _schema(target)
                 _require(run_query(target, 'pragma_quick_check').fetchone() == ('ok',)
                          and run_query(target, 'pragma_foreign_key_check').fetchone() is None,
@@ -433,7 +433,7 @@ class FinancialStore:
 
     def __init__(self, path: Path | str, *, clock: Callable[[], datetime] | None = None) -> None:
         self._clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
-        self._db = sqlite3.connect(path, timeout=15)
+        self._db = sqlite3.connect(path, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
         self._embedded = False
         try:
             run_query(self._db, 'pragma_foreign_keys_on')
@@ -441,6 +441,7 @@ class FinancialStore:
                 run_query(self._db, 'begin_immediate')
                 _require(run_query(self._db, 'select_sqlite_schema').fetchone() is None, 'INTEGRATED_DATABASE', str(path))
                 _schema(self._db, create=True)
+                _ensure_financial_history_append_only(self._db)
         except BaseException:
             self._db.close()
             raise
@@ -570,6 +571,9 @@ class FinancialStore:
                 self._read(account, version)
                 return version
             state, latest, previous, last_at = self._read(account)
+            if kind == 'journal':
+                assert isinstance(data, tuple)
+                state.journal.append(*data)
             now = self._clock()
             _instant(now, 'clock')
             at = _utc(now)
@@ -655,8 +659,8 @@ class FinancialStore:
         return self._append(account, fact.id, 'external',
                             (Terms(identifier, asset, operation_id, fact.quantity, _ZERO), fact))
 
-    def reconcile(self, command: str, account: str, *records: Movement | Charge | Report) -> int | BlockedAuthorization:
-        _require(bool(records) and all(isinstance(row, (Movement, Charge, Report)) for row in records),
+    def reconcile(self, command: str, account: str, *records: JournalRecord) -> int | BlockedAuthorization:
+        _require(bool(records) and all(isinstance(row, (Movement, Charge, Report, Reversal)) for row in records),
                  'INVALID_INPUT', 'records')
         return self._append(account, command, 'journal', records)
 

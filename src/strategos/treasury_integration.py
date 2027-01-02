@@ -32,7 +32,7 @@ from .integration_types import (
 )
 from .operations import OperationalSession as OperationalSession, Operations as Operations, _Projection as _Projection
 from .participation import anticipatory_participation as anticipatory_participation
-from .reconciliation import Charge as Charge, Movement as Movement, MovementKind as MovementKind, PositionKey as PositionKey, Report as Report, ResultBase as ResultBase, Stamp as Stamp
+from .reconciliation import Charge as Charge, JournalRecord as JournalRecord, Movement as Movement, MovementKind as MovementKind, PositionKey as PositionKey, Report as Report, Reversal as Reversal, ResultBase as ResultBase, Stamp as Stamp
 from .tariff_profile import (
     ACCOUNT as ACCOUNT,
     DOCUMENTED as DOCUMENTED,
@@ -53,6 +53,7 @@ from .treasury_store import (
     FinancialStore as FinancialStore,
     Terms as Terms,
     _create_financial_tables as _create_financial_tables,
+    _ensure_financial_history_append_only as _ensure_financial_history_append_only,
 )
 
 
@@ -192,6 +193,7 @@ class IntegratedTreasury:
             versions = [(7,)]
         _require(versions == [(7,)],
                  'INCOMPATIBLE_INTEGRATED_VERSION', str(self.path))
+        _ensure_financial_history_append_only(self._db)
         binding = run_query(self._db, 'select_integration_accounts_2', (self.account, self.session)).fetchall()
         _require(not binding or binding == [(self.account, self.session)],
                  'DUPLICATE_FINANCIAL_AUTHORITY', self.account)
@@ -1120,10 +1122,12 @@ class IntegratedTreasury:
                  'CORRECTED_FILL_PENDING_RECONCILIATION', as_text(event['id']))
         assert movement is not None
         raw_price = data['price']
-        corrected = replace(movement, id='op-' + as_text(event['id']), supersedes=movement.id,
+        reversal = Reversal('storno-op-' + as_text(event['id']), movement.id, movement.key,
+                            Stamp(now, movement.stamp.competence, now, now, now), 'corrected-fill')
+        corrected = replace(movement, id='op-' + as_text(event['id']), supersedes=None,
                             stamp=replace(movement.stamp, discovered_at=now, reconciled_at=None, applied_at=now),
                             price=Decimal(as_text(raw_price)) if raw_price is not None else None, costs_complete=False)
-        self._finance.reconcile('diario-' + as_text(event['id']), self.account, corrected)
+        self._finance.reconcile('diario-' + as_text(event['id']), self.account, reversal, corrected)
         self._record_link(event, position, None, movement_id, None, 'RECONCILIATION_PENDING')
 
     def _correct_report(self, event: dict[str, object], now: datetime) -> None:
@@ -1141,10 +1145,12 @@ class IntegratedTreasury:
         prior = as_object(self._messages()[as_text(event['corrects'])]['data'])
         _require(data.get('fill_id') == prior.get('fill_id') and data['timestamp'] == prior['timestamp'],
                  'CORRECTION_LINK_MISMATCH', as_text(event['id']))
-        record = replace(report, id='relato-' + as_text(event['id']), supersedes=report.id,
+        reversal = Reversal('storno-relato-' + as_text(event['id']), report.id, report.key,
+                            Stamp(now, report.stamp.competence, now, now, now), 'corrected-report')
+        record = replace(report, id='relato-' + as_text(event['id']), supersedes=None,
                          stamp=replace(report.stamp, discovered_at=now, reconciled_at=None, applied_at=now),
                          amount=Decimal(as_text(data['pnl'])), base=ResultBase(data['base']), source=as_text(event['origin']))
-        self._finance.reconcile('diario-' + as_text(event['id']), self.account, record)
+        self._finance.reconcile('diario-' + as_text(event['id']), self.account, reversal, record)
         self._record_link(event, position, None, movement_id, None, 'RECONCILIATION_PENDING')
 
     def _order(self, event: dict[str, object]) -> None:
@@ -1287,9 +1293,28 @@ class IntegratedTreasury:
             def approved(stamp: Stamp) -> Stamp:
                 return replace(stamp, reconciled_at=now, applied_at=now)
 
-            corrected = replace(movement, id='movimento-' + command, supersedes=movement.id,
-                                stamp=approved(movement.stamp), costs_complete=costs_complete, eligible=eligible)
-            records: list[Movement | Charge | Report] = [corrected]
+            movement_needs_update = (
+                movement.stamp.reconciled_at is None
+                or movement.costs_complete != costs_complete
+                or movement.eligible != eligible
+                or bool(charges)
+            )
+            if movement_needs_update:
+                corrected = replace(
+                    movement, id='movimento-' + command,
+                    supersedes=movement.id if movement.stamp.reconciled_at is None else None,
+                    stamp=approved(movement.stamp), costs_complete=costs_complete, eligible=eligible,
+                )
+                records: list[JournalRecord] = []
+                if movement.stamp.reconciled_at is not None:
+                    records.append(Reversal(
+                        'storno-movimento-' + command, movement.id, movement.key,
+                        approved(movement.stamp), 'reconciliation-update',
+                    ))
+                records.append(corrected)
+            else:
+                corrected = movement
+                records = []
             for cost in charges:
                 _require(isinstance(cost, Charge) and cost.key == movement.key
                          and cost.movement_id == movement_id, 'COST_OUTSIDE_MOVEMENT', event_id)
@@ -1304,6 +1329,7 @@ class IntegratedTreasury:
                 assert reported is not None
                 records.append(replace(reported, id='relato-' + command,
                                        stamp=approved(reported.stamp), supersedes=reported.id))
+            _require(bool(records), 'NO_RECONCILIATION_CHANGES', event_id)
             version = self._finance.reconcile('conciliacao-' + command, self.account, *records)
             after = self._finance.view(self.account)
             ready = corrected.id not in after.reconciliation.pending

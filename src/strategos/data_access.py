@@ -122,6 +122,22 @@ STATEMENTS: dict[str, str] = {
     'rollback_to_bridge_fact': 'ROLLBACK TO bridge_fact',
     'create_events': 'CREATE TABLE events (\n            account TEXT NOT NULL, version INTEGER NOT NULL CHECK (version > 0),\n            command_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, applied_at TEXT NOT NULL,\n            digest TEXT NOT NULL, actor TEXT NOT NULL, previous_state TEXT, new_state TEXT,\n            PRIMARY KEY(account,version), UNIQUE(account,command_id)\n        )',
     'create_checkpoints': 'CREATE TABLE checkpoints (\n            account TEXT NOT NULL, version INTEGER NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL,\n            PRIMARY KEY(account,version),\n            FOREIGN KEY(account,version) REFERENCES events(account,version)\n        )',
+    'trigger_events_no_update': (
+        "CREATE TRIGGER IF NOT EXISTS financial_events_no_update BEFORE UPDATE ON events "
+        "BEGIN SELECT RAISE(ABORT, 'FINANCIAL_HISTORY_APPEND_ONLY'); END"
+    ),
+    'trigger_events_no_delete': (
+        "CREATE TRIGGER IF NOT EXISTS financial_events_no_delete BEFORE DELETE ON events "
+        "BEGIN SELECT RAISE(ABORT, 'FINANCIAL_HISTORY_APPEND_ONLY'); END"
+    ),
+    'trigger_checkpoints_no_update': (
+        "CREATE TRIGGER IF NOT EXISTS financial_checkpoints_no_update BEFORE UPDATE ON checkpoints "
+        "BEGIN SELECT RAISE(ABORT, 'FINANCIAL_HISTORY_APPEND_ONLY'); END"
+    ),
+    'trigger_checkpoints_no_delete': (
+        "CREATE TRIGGER IF NOT EXISTS financial_checkpoints_no_delete BEFORE DELETE ON checkpoints "
+        "BEGIN SELECT RAISE(ABORT, 'FINANCIAL_HISTORY_APPEND_ONLY'); END"
+    ),
     'insert_events': 'INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?)',
     'insert_checkpoints': 'INSERT INTO checkpoints VALUES (?,?,?,?)',
     'select_events_3': 'SELECT version,command_id,kind,body,applied_at,actor,previous_state,new_state FROM events WHERE account=? ORDER BY version',

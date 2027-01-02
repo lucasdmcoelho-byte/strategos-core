@@ -6,7 +6,7 @@
 
 STRATEGOS is a local Python application for financial decision support, written by Lucas Coelho. An assistant (a person, or an AI) can propose plans, scenarios and observations as structured messages. STRATEGOS validates those messages, does the money math with exact decimal arithmetic, keeps a versioned history in SQLite, and refuses anything stale, contradictory or unauthorized. The human stays in charge of every decision.
 
-This repository is the **deterministic core** of STRATEGOS, extracted for review. It has no graphical interface, no broker connection and no trading strategy.
+This repository is the **deterministic core** of STRATEGOS, extracted for review, with an optional local web interface. It has no broker connection and no trading strategy.
 
 [Leia em português](README.pt-BR.md)
 
@@ -50,7 +50,8 @@ flowchart LR
 - **Treasury.** Exposure, margin, commitments and consumed losses, with evidence that carries source, time and validity. Missing or expired evidence blocks new commitments instead of assuming a value.
 - **Planning.** Possibility matrix (ideal, conservative and adverse projections per scenario), remaining daily goal, and an equal split of the goal across eligible assets, with the remainder in cents.
 - **Reconciliation.** Recorded movements, charges and reported results, with proportional cost allocation and cent rounding. A reported net result that contradicts known gross and costs stays pending instead of being accepted.
-- **SQLite persistence.** Writes run inside `BEGIN IMMEDIATE` transactions with version checks, so concurrent writers cannot both take the last available slot. History is replayed from the journal, checkpoints detect tampering, and backups are verified with `quick_check` and `foreign_key_check`.
+- **Corrections to closed postings.** A closed journal entry cannot be replaced in place: append a linked `Reversal`, reverse dependent postings first, then append the corrected entry separately. Existing journal history remains replayable.
+- **SQLite persistence.** Writes run inside `BEGIN IMMEDIATE` transactions with a 15-second busy timeout and version checks, so concurrent writers cannot both take the last available slot. Financial events and checkpoints reject `UPDATE` and `DELETE` at the database layer. History is replayed from the journal, checkpoints detect tampering, and backups are verified with `quick_check` and `foreign_key_check`.
 
 ## Quick start
 
@@ -68,6 +69,16 @@ PYTHONPATH=src python examples/demo.py
 
 The demo uses synthetic data only. It shows the math core rejecting bad input, the message protocol handling duplicates, stale revisions and conflicts, and the planning views backed by SQLite.
 
+## Local web interface
+
+After installing the package, start the browser interface on loopback:
+
+```bash
+python -m strategos.ui
+```
+
+Open `http://127.0.0.1:8765` in your browser. The interface exposes the five deterministic calculation modes and runs without additional dependencies. It binds only to the local machine, does not save form inputs, and cannot connect to brokers or send orders. Stop it with `Ctrl+C`.
+
 ## Tests
 
 ```bash
@@ -81,6 +92,8 @@ pip install -e ".[dev]"
 python -m mypy --strict src/strategos
 ```
 
+The CI quality job also checks the CRAP score (maximum 50 for functions changed in production modules) and runs Mutmut on the treasury timeline calculation (minimum mutation score 75%). The mutation check is intentionally scoped; StrykerJS does not support Python.
+
 ## Project layout
 
 ```
@@ -92,6 +105,7 @@ src/strategos/
   calculation_types.py     calculation records and input validators
   calculation.py           deterministic math (quantity, objective, risk, capital)
   __init__.py              public calculation API
+  ui.py, ui.html           optional local web interface and calculation endpoint
   calculation_transfer_types.py, calculation_transfer.py
                            local profiles and calculation requests
   communication_types.py, communication.py

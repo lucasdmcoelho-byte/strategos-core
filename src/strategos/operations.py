@@ -1,19 +1,23 @@
 """Manual facts and chronological projections over the local journal."""
 from __future__ import annotations
 
-
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Context, Decimal, ROUND_HALF_UP, localcontext
 from fractions import Fraction
 import json
 
-from datetime import datetime
-
-from .communication import OPERATIONS_VERSION as OPERATIONS_VERSION, Session as Session, _error as _error, _reference as _reference, _time as _time, validate as validate
+from .communication import (
+    OPERATIONS_VERSION as OPERATIONS_VERSION,
+    Session as Session,
+    _error as _error,
+    _reference as _reference,
+    _time as _time,
+    validate as validate,
+)
 from .communication_types import Preview, _State
 from .json_types import as_object, as_text
 from .radar import Radar as Radar, _FACTS as _FACTS
-
 
 _OPERATIONAL = _FACTS | {'INTENT'}
 _ORDER_IDENTITY = ('asset', 'side', 'position_id', 'operation_id', 'position_effect', 'intent_id')

@@ -75,7 +75,12 @@ class OperationalSession(Session):
         return ('OPERATIONAL_FACT_CONFIRMED',)
 
     def export_state(self, identifier: str, *, now: str, asset: str | None = None, plan_id: str | None = None, **filters: object) -> dict[str, object]:
-        base = super().export_state(identifier, now=now, asset=asset, plan_id=plan_id)
+        detailed = filters.get('detailed', False)
+        session = filters.get('session')
+        assert isinstance(detailed, bool)
+        assert session is None or isinstance(session, str)
+        base = super().export_state(identifier, now=now, asset=asset, plan_id=plan_id,
+                                    session=session, detailed=detailed)
         payload = as_object(base['data'])
         payload['operational'] = self.operational_projection().export(asset, plan_id)
         base['data'] = payload

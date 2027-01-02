@@ -455,9 +455,9 @@ class StoreTests(unittest.TestCase):
             'time.sleep(60)\n'
         )
         contender_script = (
+            f'open({str(contender_started)!r}, "w").close()\n'
             'from strategos.treasury_store import FinancialStore\n'
             'from test_treasury_domain import NOW\n'
-            f'open({str(contender_started)!r}, "w").close()\n'
             f'with FinancialStore({str(self.path)!r}, clock=lambda: NOW) as db:\n'
             '    db.close_session("contended-close", "conta", "session")\n'
         )
@@ -471,17 +471,22 @@ class StoreTests(unittest.TestCase):
             self.assertTrue(writer_ready.exists(), 'writer did not acquire BEGIN IMMEDIATE')
 
             contender = subprocess.Popen([sys.executable, '-c', contender_script],
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             deadline = time.monotonic() + 5
             while not contender_started.exists() and contender.poll() is None and time.monotonic() < deadline:
                 time.sleep(.01)
-            self.assertTrue(contender_started.exists(), 'contending process did not start')
+            if not contender_started.exists():
+                output, error = contender.communicate(timeout=1)
+                self.fail(f'contending process did not start: {error or output}')
             time.sleep(.25)
-            self.assertIsNone(contender.poll(), 'contender unexpectedly passed the held writer lock')
+            if contender.poll() is not None:
+                output, error = contender.communicate()
+                self.fail(f'contender exited while writer held lock: {error or output}')
 
             writer.terminate()
             writer.wait(timeout=5)
-            self.assertEqual(contender.wait(timeout=20), 0)
+            output, error = contender.communicate(timeout=20)
+            self.assertEqual(contender.returncode, 0, error or output)
         finally:
             if writer.poll() is None:
                 writer.kill()

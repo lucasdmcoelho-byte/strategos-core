@@ -1,9 +1,6 @@
 """Financial journal and atomic commitment authorization, independent of the UI."""
 from __future__ import annotations
 
-from .data_access import run_query as run_query, run_query_many as run_query_many
-
-
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from copy import deepcopy as deepcopy_state
@@ -19,6 +16,7 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from .codec import _dump as _dump, _read_wire as _read_wire, _wire as _wire
+from .data_access import run_query as run_query, run_query_many as run_query_many
 from .reconciliation import (
     Charge as Charge,
     CostComponent as CostComponent,
@@ -31,7 +29,12 @@ from .reconciliation import (
     ResultBase as ResultBase,
     Stamp as Stamp,
 )
-from .settings import CONTEXT as CONTEXT, FINANCIAL_APP_ID as FINANCIAL_APP_ID, FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION, ZERO as ZERO
+from .settings import (
+    CONTEXT as CONTEXT,
+    FINANCIAL_APP_ID as FINANCIAL_APP_ID,
+    FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION,
+    ZERO as ZERO,
+)
 from .store_types import (
     BlockedAuthorization as BlockedAuthorization,
     CommitmentView as CommitmentView,
@@ -43,9 +46,11 @@ from .store_types import (
     _known as _known,
     _quantity as _quantity,
 )
-from datetime import date
-
-from .tax_provision import TaxEvidence as TaxEvidence, TaxPolicy as TaxPolicy, project_month as project_month
+from .tax_provision import (
+    TaxEvidence as TaxEvidence,
+    TaxPolicy as TaxPolicy,
+    project_month as project_month,
+)
 from .treasury import (
     Allocation as Allocation,
     Commitment as Commitment,
@@ -67,32 +72,11 @@ from .treasury import (
     risk_data_state as risk_data_state,
 )
 
-
-
-
 _APP_ID = FINANCIAL_APP_ID
 _VERSION = FINANCIAL_SCHEMA_VERSION
 _ZERO = Allocation(ZERO, ZERO, ZERO)
 _UNKNOWN = Allocation(None, None, None)
 _ATTRS = ('risk', 'margin', 'exposure')
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _allocation_math(first: Allocation, second: Allocation, *, subtract: bool = False) -> Allocation:
@@ -110,8 +94,6 @@ def _fits(available: Allocation, request: Allocation) -> bool:
     return _known(available) and _known(request) and all(
         getattr(request, name) <= getattr(available, name) for name in _ATTRS
     )
-
-
 
 
 class _Timeline:
@@ -213,8 +195,6 @@ class _Timeline:
             sequence = self.fact_order[prior.id]
         self.facts[fact.id] = fact
         self.fact_order[fact.id] = sequence
-
-
 
 
 class _State:

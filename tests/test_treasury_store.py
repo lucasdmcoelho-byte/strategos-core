@@ -142,6 +142,50 @@ class StoreTests(unittest.TestCase):
             self.assertFalse(commitment.cancellation_requested)
             self.assertEqual((commitment.pending_quantity, commitment.open_quantity), (0, 100))
             self.assertIn('UPDATE_ON_FILLED_ORDER', commitment.violations)
+            self.assertNotIn('FILL_ABOVE_AUTHORIZED_BALANCE', commitment.violations)
+
+    def test_multiple_fills_are_counted_when_amending_remaining_quantity(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            first_at = NOW + timedelta(minutes=1)
+            self.now = first_at
+            db.record_fact(ACCOUNT, Fact(
+                'first-fill', 'a', FactKind.FILL, first_at, quantity=20,
+                transferred=resources(12, 80, 200), actual=resources(12, 80, 200),
+            ))
+            second_at = first_at + timedelta(minutes=1)
+            self.now = second_at
+            db.record_fact(ACCOUNT, Fact(
+                'second-fill', 'a', FactKind.FILL, second_at, quantity=30,
+                transferred=resources(18, 120, 300), actual=resources(18, 120, 300),
+            ))
+            self.now = second_at + timedelta(minutes=1)
+            db.amend(
+                'resize-after-fills', ACCOUNT, proposal(quantity=120, risk=30, margin=200, exposure=500), limit(),
+                expected_version=db.view(ACCOUNT).version,
+            )
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertEqual(
+                (commitment.selected_quantity, commitment.pending_quantity, commitment.open_quantity),
+                (120, 70, 50),
+            )
+
+    def test_missing_transfer_keeps_pending_allocation_unknown(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact(
+                'fill-without-transfer', 'a', FactKind.FILL, self.now, quantity=10,
+                actual=resources(6, 40, 100),
+            ))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertEqual((commitment.pending_quantity, commitment.open_quantity), (90, 10))
+            self.assertIn('UNDETERMINED_TRANSFER', commitment.violations)
+            self.assertIsNone(commitment.pending.risk)
 
     def test_restart_idempotent_no_reuse_and_closing_preserves_commitment(self):
         with self.store() as db:

@@ -36,3 +36,29 @@ jobs:
         run: npx --yes --package=@informalsystems/quint@0.35.1 quint verify specs/message_application.qnt --invariants bounded committedOnlyAfterGates rejectionIsAtomic duplicateIsIdempotent --max-steps=10
       - name: Run demo
         run: PYTHONPATH=src python examples/demo.py
+
+  quality-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install quality tools
+        run: pip install -e ".[quality]"
+      - name: Run tests with coverage
+        run: python -m coverage run --source=src/strategos --data-file="$RUNNER_TEMP/.coverage" -m unittest discover -s tests -v
+      - name: Export coverage report
+        run: python -m coverage json --data-file="$RUNNER_TEMP/.coverage" -o "$RUNNER_TEMP/coverage.json"
+      - name: Enforce changed-module CRAP score
+        env:
+          CRAP_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python scripts/check_crap.py "$RUNNER_TEMP/coverage.json" --max-score 50
+      - name: Mutation test treasury timeline
+        run: mutmut run --max-children 1 "*Timeline*calculate*"
+      - name: Export mutation results
+        run: mutmut export-cicd-stats
+      - name: Enforce mutation score
+        run: python scripts/check_mutation_score.py --min-score 75

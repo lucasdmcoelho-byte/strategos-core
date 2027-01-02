@@ -20,6 +20,12 @@ strategos = ["*.json"]
 
 [project.optional-dependencies]
 dev = ["mypy>=1.14"]
+quality = [
+    "coverage>=7.6",
+    "mutmut>=3.10,<4",
+    "pytest>=8",
+    "radon>=6,<7",
+]
 
 [tool.mypy]
 python_version = "3.11"
@@ -27,4 +33,14 @@ strict = true
 mypy_path = "src"
 packages = ["strategos"]
 warn_unused_ignores = true
+
+[tool.mutmut]
+source_paths = ["src/strategos"]
+pytest_add_cli_args_test_selection = ["tests/test_treasury_store.py"]
+only_mutate = ["src/strategos/treasury_store.py"]
+mutate_only_covered_lines = true
+confirm_survivors = true
+max_stack_depth = 8
+mutants_dir = ".mutmut-cache"
+on_dependency_change = "rerun"
 

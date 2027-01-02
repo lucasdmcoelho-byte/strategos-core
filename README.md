@@ -81,6 +81,8 @@ pip install -e ".[dev]"
 python -m mypy --strict src/strategos
 ```
 
+The CI quality job also checks the CRAP score (maximum 50 for functions in changed production modules) and runs Mutmut on the treasury timeline calculation (minimum mutation score 75%). The mutation check is intentionally scoped; StrykerJS does not support Python.
+
 ## Project layout
 
 ```

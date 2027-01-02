@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+A Reddit reviewer reported that a blocked reserve or amend could not be retried with the same command id.
+
+- A matching resend of a blocked reserve or amend now returns the same `BlockedAuthorization`.
+- The duplicate path no longer answers a blocked command with a bare version number.
+- The same command id with a different body still raises `EVENT_CONFLICT`.
+
 ## 0.2.1
 
 Readability refactor requested after community review. Behavior, the public JSON schema, and deprecated Portuguese-key compatibility are unchanged.

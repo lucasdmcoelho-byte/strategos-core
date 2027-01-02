@@ -174,6 +174,42 @@ class StoreTests(unittest.TestCase):
                                         quantity=125, actual=actual))
             self.assertEqual(db.view(ACCOUNT).commitments[0].open_quantity, 0)
 
+    def test_blocked_reserve_resend_returns_the_same_block(self):
+        with self.store() as db:
+            self.start(db)
+            self.now = NOW + timedelta(minutes=1)
+            first = self.reserve(db, external=limit(validity=self.now))
+            second = self.reserve(db, external=limit(validity=self.now))
+            self.assertIsInstance(first, BlockedAuthorization)
+            self.assertIsInstance(second, BlockedAuthorization)
+            self.assertNotIsInstance(first, int)
+            self.assertNotIsInstance(second, int)
+            self.assertEqual(second, first)
+            self.assertEqual(db.view(ACCOUNT).commitments, ())
+            with self.assertRaisesRegex(TreasuryError, 'EVENT_CONFLICT'):
+                self.reserve(db, terms=proposal(quantity=200, risk=70), external=limit(validity=self.now))
+
+    def test_blocked_amend_resend_returns_the_same_block(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now = NOW + timedelta(minutes=1)
+            version = db.view(ACCOUNT).version
+            updated = proposal(quantity=120, risk=70)
+            first = db.amend('alteracao-bloqueada', ACCOUNT, updated, limit(validity=self.now),
+                             expected_version=version)
+            second = db.amend('alteracao-bloqueada', ACCOUNT, updated, limit(validity=self.now),
+                              expected_version=version)
+            self.assertIsInstance(first, BlockedAuthorization)
+            self.assertIsInstance(second, BlockedAuthorization)
+            self.assertNotIsInstance(first, int)
+            self.assertNotIsInstance(second, int)
+            self.assertEqual(second, first)
+            self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
+            with self.assertRaisesRegex(TreasuryError, 'EVENT_CONFLICT'):
+                db.amend('alteracao-bloqueada', ACCOUNT, proposal(quantity=130, risk=80),
+                         limit(validity=self.now), expected_version=version)
+
     def test_amend_uses_current_version_and_does_not_silently_change_quantity(self):
         with self.store() as db:
             self.start(db)

@@ -94,7 +94,7 @@ def _gross_and_cost(s: Scenario, quantity: int, exit_price: Decimal) -> tuple[De
 
 
 def by_objective(s: Scenario, goal: Decimal | None = None, *,
-                 provision: FixedProvision | None = None) -> ObjectiveResult:
+                 provision: Provision | None = None) -> ObjectiveResult:
     if type(s) is not Scenario:
         _fail('INVALID_INPUT', 'scenario')
     _check_provision(provision)
@@ -158,7 +158,7 @@ def _supported_exit_at_or_beyond(price: Decimal, config: Config, direction: int)
 
 
 def by_displacement(s: Scenario, quantity: int | None = None, goal: Decimal | None = None, *,
-                    provision: FixedProvision | None = None) -> DisplacementResult:
+                    provision: Provision | None = None) -> DisplacementResult:
     if type(s) is not Scenario:
         _fail('INVALID_INPUT', 'scenario')
     _check_provision(provision)
@@ -246,7 +246,7 @@ def by_capital(
     daily_budget: Decimal | None = None,
     goal: Decimal | None = None,
     selected_quantity: int | None = None,
-    provision: FixedProvision | None = None,
+    provision: Provision | None = None,
     adverse_entry: Decimal | None = None,
     exposure_entry: Decimal | None = None,
 ) -> CapitalResult:

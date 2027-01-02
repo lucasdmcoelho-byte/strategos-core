@@ -13,11 +13,13 @@ COMPARISONS = {'eq': operator.eq, 'gt': operator.gt, 'gte': operator.ge,
 
 
 class _Adverse(Protocol):
-    exit: Decimal
+    @property
+    def exit(self) -> Decimal: ...
 
 
 class _Prices(Protocol):
-    adverse: _Adverse
+    @property
+    def adverse(self) -> _Adverse: ...
 
 
 def anticipatory_participation(case: dict[str, object], prices: _Prices | None,

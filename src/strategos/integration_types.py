@@ -6,10 +6,24 @@ from datetime import datetime
 from decimal import Decimal
 import json
 
-from .calculation_types import Config as Config, Costs as Costs, ProjectedProvision as ProjectedProvision, Scenario as Scenario, _price as _price
+from .calculation_types import (
+    CapitalResult as CapitalResult,
+    Config as Config,
+    Costs as Costs,
+    ProjectedProvision as ProjectedProvision,
+    Result as Result,
+    Scenario as Scenario,
+    _price as _price,
+)
+from .communication_types import Preview as Preview
 from .codec import _dump as _dump, _read_wire as _read_wire
 from .settings import ZERO as ZERO
-from .treasury_types import Allocation as Allocation, Evidence as Evidence, _money as _money, _require as _require
+from .store_types import FinancialView as FinancialView
+from .tax_types import DailyTarget as DailyTarget, MonthlyProvision as MonthlyProvision
+from .treasury_types import (
+    Allocation as Allocation, Evidence as Evidence, MoneyObservation as MoneyObservation,
+    SessionConfig as SessionConfig, TreasurySnapshot as TreasurySnapshot, _money as _money, _require as _require,
+)
 
 @dataclass(frozen=True)
 class PriceCase:
@@ -77,9 +91,9 @@ class Quote:
     operation: str | None
     financial_version: int
     pricing_version: int | None
-    calculation: object
+    calculation: CapitalResult | None
     allocation: Allocation | None
-    scenarios: tuple[object, ...]
+    scenarios: tuple[Result, ...]
     reasons: tuple[str, ...]
     cost_basis: str = 'LOCAL_PREMISES'
     cost_id: str | None = None
@@ -87,28 +101,28 @@ class Quote:
 
 @dataclass(frozen=True)
 class Summary:
-    financial: object
-    plans: tuple[object, ...]
+    financial: FinancialView
+    plans: tuple[dict[str, object], ...]
     operations: dict[str, object]
     pending: tuple[str, ...]
-    provision: object
+    provision: MonthlyProvision | None
     expired_pricing: tuple[str, ...]
     gross: Decimal | None
     net: Decimal | None
-    target_today: object
+    target_today: DailyTarget | None
 
 @dataclass(frozen=True)
 class ImportPreview:
     originals: tuple[str, ...]
     snapshot: tuple[object, ...]
-    review: object
+    review: Preview
 
 @dataclass(frozen=True)
 class OpeningPreview:
-    config: object
-    equity: object
+    config: SessionConfig
+    equity: MoneyObservation
     base_version: int
-    financial: object
+    financial: TreasurySnapshot
     tariff_profile: str | None = None
 
 @dataclass(frozen=True)

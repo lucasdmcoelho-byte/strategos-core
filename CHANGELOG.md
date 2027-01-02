@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+Readability refactor requested after community review. Behavior, the public JSON schema, and deprecated Portuguese-key compatibility are unchanged.
+
+- Settings, constants, and data classes live in their own modules, separate from processing.
+- Public functions and helpers carry precise type hints. `mypy --strict` runs in project config and CI.
+- Imports are at module top level.
+- SQLite stays explicit. Queries are named, parameterized statements in `data_access.py`.
+
 ## 0.2.0
 
 This version follows community feedback on Reddit.

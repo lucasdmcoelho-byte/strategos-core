@@ -79,7 +79,7 @@ pip install -e ".[dev]"
 python -m mypy --strict src/strategos
 ```
 
-O job de qualidade no CI também verifica o CRAP score (máximo 50 nas funções de módulos de produção alterados) e roda Mutmut no cálculo da linha do tesouro (mutation score mínimo de 75%). O escopo do teste de mutação é intencional; StrykerJS não oferece suporte a Python.
+O job de qualidade no CI também verifica o CRAP score (máximo 50 nas funções alteradas dos módulos de produção) e roda Mutmut no cálculo da linha do tesouro (mutation score mínimo de 75%). O escopo do teste de mutação é intencional; StrykerJS não oferece suporte a Python.
 
 ## Organização do projeto
 

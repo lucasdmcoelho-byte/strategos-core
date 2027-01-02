@@ -1,10 +1,14 @@
 import unittest
 
-from scripts.check_crap import crap_score, functions_in
+from scripts.check_crap import changed_line_numbers, crap_score, functions_in
 from scripts.check_mutation_score import mutation_score
 
 
 class CrapScoreTests(unittest.TestCase):
+    def test_extracts_added_lines_from_diff_hunks(self):
+        diff = "@@ -8,0 +9,2 @@\n+one\n+two\n@@ -20,2 +21,0 @@\n-old\n-old\n"
+        self.assertEqual(changed_line_numbers(diff), {9, 10})
+
     def test_includes_class_methods(self):
         functions = functions_in("class Timeline:\n    def calculate(self):\n        return True\n")
         self.assertEqual([(function.name, function.lineno) for function in functions], [("calculate", 2)])

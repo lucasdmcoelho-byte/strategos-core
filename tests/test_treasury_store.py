@@ -456,9 +456,17 @@ class StoreTests(unittest.TestCase):
         )
         contender_script = (
             f'open({str(contender_started)!r}, "w").close()\n'
+            'from datetime import date, datetime, timedelta, timezone\n'
+            'from decimal import Decimal\n'
+            'from strategos.treasury import Evidence, MarginBasis, MarginObservation, SessionConfig, Verification\n'
             'from strategos.treasury_store import FinancialStore\n'
-            'from test_treasury_domain import NOW\n'
-            f'with FinancialStore({str(self.path)!r}, clock=lambda: NOW) as db:\n'
+            'now = datetime.fromisoformat("2026-12-10T10:00:00-03:00")\n'
+            'proof = Evidence("margin", "fixture", now, now, "v1", "explicit validity", '
+            'now + timedelta(hours=3), Verification.VALID)\n'
+            'config = SessionConfig("session", "conta", date(2026, 12, 10), '
+            'MarginObservation(proof, MarginBasis.GROSS, Decimal(5000)), Decimal(500), '
+            'Decimal(150), Decimal(100), Decimal(80), account_timezone=timezone(timedelta(hours=-3)))\n'
+            f'with FinancialStore({str(self.path)!r}, clock=lambda: now) as db:\n'
             '    db.close_session("contended-close", "conta", "session")\n'
         )
         writer = subprocess.Popen([sys.executable, '-c', writer_script],

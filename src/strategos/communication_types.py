@@ -4,9 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .json_types import JsonObject
-
-
 class CommunicationError(ValueError):
     def __init__(self, code: str, path: str, detail: str) -> None:
         self.code = code
@@ -19,7 +16,7 @@ class CommunicationError(ValueError):
 class ReviewItem:
     original: str
     status: str
-    message: JsonObject | None = None
+    message: dict[str, object] | None = None
     code: str | None = None
     path: str | None = None
     detail: str | None = None
@@ -44,13 +41,13 @@ class Application:
 
 @dataclass
 class _State:
-    plans: dict[str, tuple[JsonObject, JsonObject, int, str]] = field(default_factory=dict)
-    observations: dict[str, JsonObject] = field(default_factory=dict)
+    plans: dict[str, tuple[dict[str, object], dict[str, object], int, str]] = field(default_factory=dict)
+    observations: dict[tuple[str, str], dict[str, object]] = field(default_factory=dict)
     events: dict[str, ReviewItem] = field(default_factory=dict)
     queries: dict[str, ReviewItem] = field(default_factory=dict)
-    calculations: dict[str, JsonObject] = field(default_factory=dict)
-    abc: dict[tuple[str, str | None, str], JsonObject] = field(default_factory=dict)
-    priorities: dict[str, JsonObject] = field(default_factory=dict)
+    calculations: dict[str, dict[str, object]] = field(default_factory=dict)
+    abc: dict[tuple[str, str | None, str], dict[str, object]] = field(default_factory=dict)
+    priorities: dict[str, dict[str, object]] = field(default_factory=dict)
     orders: set[str] = field(default_factory=set)
     fills: dict[str, str] = field(default_factory=dict)
     receipts: dict[str, datetime] = field(default_factory=dict)

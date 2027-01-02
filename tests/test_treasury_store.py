@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
+import time
 import unittest
 
 from strategos.treasury import Allocation, Coverage, MarginBasis, MarginObservation, MoneyObservation, TreasuryError
@@ -436,6 +437,80 @@ class StoreTests(unittest.TestCase):
             self.reserve(db)
             self.assertEqual(db.view(ACCOUNT).commitments[0].pending_quantity, 100)
 
+    def test_killed_writer_releases_busy_lock_for_waiting_financial_transaction(self):
+        with self.store() as db:
+            self.start(db)
+            before = db.view(ACCOUNT)
+
+        writer_ready = self.path.with_suffix('.writer-ready')
+        contender_started = self.path.with_suffix('.contender-started')
+        writer_script = (
+            'import sqlite3, time\n'
+            f'connection = sqlite3.connect({str(self.path)!r}, timeout=15)\n'
+            'connection.execute("BEGIN IMMEDIATE")\n'
+            'connection.execute("INSERT INTO events(account,version,command_id,kind,body,applied_at,digest,actor) '
+            'VALUES (?,?,?,?,?,?,?,?)", ("conta", 99, "crash-mid-contention", "reserve", "[]", '
+            '"2026-12-10T00:00:00+00:00", "x", "human"))\n'
+            f'open({str(writer_ready)!r}, "w").close()\n'
+            'time.sleep(60)\n'
+        )
+        contender_script = (
+            'from strategos.treasury_store import FinancialStore\n'
+            'from test_treasury_domain import NOW\n'
+            f'open({str(contender_started)!r}, "w").close()\n'
+            f'with FinancialStore({str(self.path)!r}, clock=lambda: NOW) as db:\n'
+            '    db.close_session("contended-close", "conta", "session")\n'
+        )
+        writer = subprocess.Popen([sys.executable, '-c', writer_script],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        contender = None
+        try:
+            deadline = time.monotonic() + 5
+            while not writer_ready.exists() and writer.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(writer_ready.exists(), 'writer did not acquire BEGIN IMMEDIATE')
+
+            contender = subprocess.Popen([sys.executable, '-c', contender_script],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + 5
+            while not contender_started.exists() and contender.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(contender_started.exists(), 'contending process did not start')
+            time.sleep(.25)
+            self.assertIsNone(contender.poll(), 'contender unexpectedly passed the held writer lock')
+
+            writer.terminate()
+            writer.wait(timeout=5)
+            self.assertEqual(contender.wait(timeout=20), 0)
+        finally:
+            if writer.poll() is None:
+                writer.kill()
+                writer.wait(timeout=5)
+            if contender is not None and contender.poll() is None:
+                contender.kill()
+                contender.wait(timeout=5)
+
+        with self.store() as db:
+            self.assertEqual(db.view(ACCOUNT).version, before.version + 1)
+            self.assertEqual([row[1] for row in db.history(ACCOUNT)],
+                             ['abertura', 'patrimonio', 'contended-close'])
+            self.assertEqual(db.history(ACCOUNT)[-1][2], 'close')
+            self.assertEqual(db._db.execute('PRAGMA busy_timeout').fetchone(), (15000,))
+
+    def test_event_and_checkpoint_history_rows_reject_sql_updates_and_deletes(self):
+        with self.store() as db:
+            self.start(db)
+        statements = (
+            ('UPDATE events SET actor=? WHERE account=? AND version=1', ('tamper', ACCOUNT)),
+            ('DELETE FROM events WHERE account=? AND version=1', (ACCOUNT,)),
+            ('UPDATE checkpoints SET state=? WHERE account=? AND version=1', ('{}', ACCOUNT)),
+            ('DELETE FROM checkpoints WHERE account=? AND version=1', (ACCOUNT,)),
+        )
+        for statement, params in statements:
+            with self.subTest(statement=statement), closing(sqlite3.connect(self.path)) as connection, connection:
+                with self.assertRaisesRegex(sqlite3.IntegrityError, 'FINANCIAL_HISTORY_APPEND_ONLY'):
+                    connection.execute(statement, params)
+
     def test_concurrent_writers_on_the_same_commitment(self):
         with self.store() as db:
             self.start(db)
@@ -463,6 +538,7 @@ class StoreTests(unittest.TestCase):
             self.start(db)
             self.reserve(db)
         with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute('DROP TRIGGER financial_checkpoints_no_update')
             connection.execute("UPDATE checkpoints SET state='{}' WHERE version=3")
         with self.store() as db:
             with self.assertRaisesRegex(TreasuryError, 'INCONSISTENT_PROJECTION'):

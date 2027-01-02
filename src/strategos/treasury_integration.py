@@ -53,6 +53,7 @@ from .treasury_store import (
     FinancialStore as FinancialStore,
     Terms as Terms,
     _create_financial_tables as _create_financial_tables,
+    _ensure_financial_history_append_only as _ensure_financial_history_append_only,
 )
 
 
@@ -192,6 +193,7 @@ class IntegratedTreasury:
             versions = [(7,)]
         _require(versions == [(7,)],
                  'INCOMPATIBLE_INTEGRATED_VERSION', str(self.path))
+        _ensure_financial_history_append_only(self._db)
         binding = run_query(self._db, 'select_integration_accounts_2', (self.account, self.session)).fetchall()
         _require(not binding or binding == [(self.account, self.session)],
                  'DUPLICATE_FINANCIAL_AUTHORITY', self.account)

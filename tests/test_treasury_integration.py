@@ -120,6 +120,21 @@ class IntegrationTests(unittest.TestCase):
             with self.app('outra'):
                 pass
 
+    def test_expired_price_evidence_blocks_quote_instead_of_reusing_saved_price(self):
+        with self.app() as app:
+            self.start(app)
+            expires = self.now + timedelta(minutes=1)
+            proof = replace(evidence('precos-expiram', valid_until=expires),
+                            observed_at=self.now, recorded_at=self.now)
+            app.publish_pricing(pricing('VALE3', proof=proof))
+            self.now = expires + timedelta(seconds=1)
+            quote = self.quote(app)
+
+        self.assertIn('EVIDENCE_UNAVAILABLE', quote.reasons)
+        self.assertIsNone(quote.calculation)
+        self.assertIsNone(quote.allocation)
+        self.assertEqual(quote.scenarios, ())
+
     def test_one_transaction_rollback_and_repeat(self):
         with self.app() as app:
             self.start(app)

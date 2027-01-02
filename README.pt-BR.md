@@ -48,7 +48,7 @@ flowchart LR
 - **Tesouraria.** Exposição, margem, compromissos e perdas consumidas, com evidências que carregam fonte, horário e validade. Evidência ausente ou vencida bloqueia novos compromissos em vez de supor um valor.
 - **Planejamento.** *Matriz de Possibilidades* (projeções ideal, conservadora e adversa por cenário), *Meta Restante* e *Distribuição de Objetivos* (divisão igual da meta entre os ativos elegíveis, com o resto em centavos).
 - **Conciliação.** Movimentos, cobranças e resultados informados, com rateio proporcional de custos e arredondamento em centavos. Um resultado líquido informado que contradiz o bruto e os custos conhecidos fica pendente, em vez de ser aceito.
-- **Persistência em SQLite.** As escritas rodam em transações `BEGIN IMMEDIATE` com checagem de versão, então dois escritores concorrentes não conseguem usar a mesma última vaga. O histórico é reconstituído pelo diário, checkpoints detectam adulteração, e os backups são verificados com `quick_check` e `foreign_key_check`.
+- **Persistência em SQLite.** As escritas rodam em transações `BEGIN IMMEDIATE`, espera de até 15 segundos por bloqueio e checagem de versão, então dois escritores concorrentes não conseguem usar a mesma última vaga. Eventos financeiros e checkpoints recusam `UPDATE` e `DELETE` também na camada do banco. O histórico é reconstituído pelo diário, checkpoints detectam adulteração, e os backups são verificados com `quick_check` e `foreign_key_check`.
 
 ## Como rodar
 

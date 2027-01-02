@@ -33,6 +33,7 @@ from .settings import (
     CONTEXT as CONTEXT,
     FINANCIAL_APP_ID as FINANCIAL_APP_ID,
     FINANCIAL_SCHEMA_VERSION as FINANCIAL_SCHEMA_VERSION,
+    SQLITE_BUSY_TIMEOUT_SECONDS as SQLITE_BUSY_TIMEOUT_SECONDS,
     ZERO as ZERO,
 )
 from .store_types import (
@@ -364,6 +365,17 @@ class _State:
 def _create_financial_tables(db: sqlite3.Connection) -> None:
     run_query(db, 'create_events')
     run_query(db, 'create_checkpoints')
+    _ensure_financial_history_append_only(db)
+
+
+def _ensure_financial_history_append_only(db: sqlite3.Connection) -> None:
+    for statement in (
+        'trigger_events_no_update',
+        'trigger_events_no_delete',
+        'trigger_checkpoints_no_update',
+        'trigger_checkpoints_no_delete',
+    ):
+        run_query(db, statement)
 
 
 def _schema(db: sqlite3.Connection, *, create: bool = False) -> None:
@@ -393,8 +405,9 @@ def _copy_database(source: Path | str, destination: Path | str) -> Path:
         with destination.open('xb'):
             pass
         try:
-            with closing(sqlite3.connect(destination)) as target:
+            with closing(sqlite3.connect(destination, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)) as target:
                 original.backup(target)
+                _ensure_financial_history_append_only(target)
                 _schema(target)
                 _require(run_query(target, 'pragma_quick_check').fetchone() == ('ok',)
                          and run_query(target, 'pragma_foreign_key_check').fetchone() is None,
@@ -418,7 +431,7 @@ class FinancialStore:
 
     def __init__(self, path: Path | str, *, clock: Callable[[], datetime] | None = None) -> None:
         self._clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
-        self._db = sqlite3.connect(path, timeout=15)
+        self._db = sqlite3.connect(path, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
         self._embedded = False
         try:
             run_query(self._db, 'pragma_foreign_keys_on')
@@ -426,6 +439,7 @@ class FinancialStore:
                 run_query(self._db, 'begin_immediate')
                 _require(run_query(self._db, 'select_sqlite_schema').fetchone() is None, 'INTEGRATED_DATABASE', str(path))
                 _schema(self._db, create=True)
+                _ensure_financial_history_append_only(self._db)
         except BaseException:
             self._db.close()
             raise

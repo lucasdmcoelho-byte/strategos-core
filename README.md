@@ -50,7 +50,7 @@ flowchart LR
 - **Treasury.** Exposure, margin, commitments and consumed losses, with evidence that carries source, time and validity. Missing or expired evidence blocks new commitments instead of assuming a value.
 - **Planning.** Possibility matrix (ideal, conservative and adverse projections per scenario), remaining daily goal, and an equal split of the goal across eligible assets, with the remainder in cents.
 - **Reconciliation.** Recorded movements, charges and reported results, with proportional cost allocation and cent rounding. A reported net result that contradicts known gross and costs stays pending instead of being accepted.
-- **SQLite persistence.** Writes run inside `BEGIN IMMEDIATE` transactions with version checks, so concurrent writers cannot both take the last available slot. History is replayed from the journal, checkpoints detect tampering, and backups are verified with `quick_check` and `foreign_key_check`.
+- **SQLite persistence.** Writes run inside `BEGIN IMMEDIATE` transactions with a 15-second busy timeout and version checks, so concurrent writers cannot both take the last available slot. Financial events and checkpoints reject `UPDATE` and `DELETE` at the database layer. History is replayed from the journal, checkpoints detect tampering, and backups are verified with `quick_check` and `foreign_key_check`.
 
 ## Quick start
 

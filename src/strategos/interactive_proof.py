@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from itertools import count
 import json
 
+from collections.abc import Callable
+
 from .calculation_transfer import synthetic_profile as synthetic_profile
 from .communication import CommunicationError as CommunicationError, Session as Session
 
@@ -12,8 +14,9 @@ from .communication import CommunicationError as CommunicationError, Session as 
 HELP = 'Commands: paste | export [ASSET|-] [PLAN|-] | calculation ID | now | help | quit'
 
 
-def _paste(session, now, read, write, *, environment='synthetic state',
-           fact_prompt='Separately confirm this exclusively synthetic fact? [yes/N] '):
+def _paste(session: Session, now: Callable[[], str], read: Callable[[str], str], write: Callable[[str], object], *,
+           environment: str = 'synthetic state',
+           fact_prompt: str = 'Separately confirm this exclusively synthetic fact? [yes/N] ') -> None:
     write('Paste a JSON packet. End with a new line containing :end.')
     lines = []
     while (line := read('')) != ':end':
@@ -31,10 +34,11 @@ def _paste(session, now, read, write, *, environment='synthetic state',
     if read(f'Authorize application in {environment}? [yes/N] ').strip().casefold() != 'yes':
         write('Application cancelled.')
         return
-    confirmations = ()
+    confirmations: tuple[object, ...] = ()
     if item.status == 'CONFIRMATION_REQUIRED':
         answer = read(fact_prompt)
         if answer.strip().casefold() == 'yes':
+            assert item.message is not None
             confirmations = (item.message['id'],)
     applied = session.apply(preview, authorized=True, confirmed_ids=confirmations, now=now())
     for result in applied.items:
@@ -42,7 +46,8 @@ def _paste(session, now, read, write, *, environment='synthetic state',
               f'{result.status} {result.code} {result.path} {result.detail}')
 
 
-def run(session, *, now, read=input, write=print):
+def run(session: Session, *, now: Callable[[], str], read: Callable[[str], str] = input,
+        write: Callable[[str], object] = print) -> None:
     write('Offline proof. Use synthetic data only. State lasts until quit.')
     write(HELP)
     identifiers = count(1)
@@ -77,7 +82,7 @@ def run(session, *, now, read=input, write=print):
             return
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--session', required=True, help='Synthetic session id to give the external agent.')
     parser.add_argument('--synthetic-calculator', action='store_true',

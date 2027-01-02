@@ -145,11 +145,16 @@ class _Timeline:
                 started = True
             elif not started and event.kind in (FactKind.REQUEST_CANCEL, FactKind.CANCEL):
                 violations.append('FACT_BEFORE_RESERVATION')
-            elif event.kind is FactKind.REQUEST_CANCEL:
-                requested = True
-            elif event.kind is FactKind.CANCEL:
-                cancelled = True
-                pending_quantity, pending = 0, _ZERO
+            elif event.kind in (FactKind.REQUEST_CANCEL, FactKind.CANCEL):
+                if cancelled:
+                    violations.append('UPDATE_AFTER_CANCEL')
+                elif not pending_quantity:
+                    violations.append('UPDATE_ON_FILLED_ORDER')
+                elif event.kind is FactKind.REQUEST_CANCEL:
+                    requested = True
+                else:
+                    cancelled = True
+                    pending_quantity, pending = 0, _ZERO
             elif event.kind is FactKind.FILL:
                 if not started:
                     violations.append('FACT_BEFORE_RESERVATION')

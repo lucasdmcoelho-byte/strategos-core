@@ -110,6 +110,39 @@ class StoreTests(unittest.TestCase):
         with self.store() as db:
             self.assertEqual(db.view(ACCOUNT), state)
 
+    def test_cancel_update_after_confirmation_is_flagged_without_reopening_request(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('cancel', 'a', FactKind.CANCEL, self.now))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('late-request', 'a', FactKind.REQUEST_CANCEL, self.now))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertTrue(commitment.cancelled)
+            self.assertFalse(commitment.cancellation_requested)
+            self.assertIn('UPDATE_AFTER_CANCEL', commitment.violations)
+
+    def test_cancel_updates_after_full_fill_do_not_change_commitment_state(self):
+        with self.store() as db:
+            self.start(db)
+            self.reserve(db)
+            self.now += timedelta(minutes=1)
+            flow = resources(24, 160, 400)
+            db.record_fact(ACCOUNT, Fact('fill-all', 'a', FactKind.FILL, self.now, quantity=100,
+                                         transferred=flow, actual=flow))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('request-after-fill', 'a', FactKind.REQUEST_CANCEL, self.now))
+            self.now += timedelta(minutes=1)
+            db.record_fact(ACCOUNT, Fact('cancel-after-fill', 'a', FactKind.CANCEL, self.now))
+
+            commitment = db.view(ACCOUNT).commitments[0]
+            self.assertFalse(commitment.cancelled)
+            self.assertFalse(commitment.cancellation_requested)
+            self.assertEqual((commitment.pending_quantity, commitment.open_quantity), (0, 100))
+            self.assertIn('UPDATE_ON_FILLED_ORDER', commitment.violations)
+
     def test_restart_idempotent_no_reuse_and_closing_preserves_commitment(self):
         with self.store() as db:
             self.start(db)

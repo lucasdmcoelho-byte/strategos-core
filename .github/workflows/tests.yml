@@ -15,11 +15,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Install
         run: pip install -e ".[dev]"
       - name: Type check
         run: python -m mypy --strict src/strategos
       - name: Run tests
         run: PYTHONPATH=src:tests python -m unittest discover -s tests -v
+      - name: Verify order lifecycle model
+        run: npx --yes --package=@informalsystems/quint@0.35.1 quint verify specs/order_lifecycle.qnt --invariants boundedQuantities pendingIsBounded cancelClearsPending lateFillIsVisible overfillIsVisible statusHasPrecedence --max-steps=10
+      - name: Verify treasury commitment lifecycle model
+        run: npx --yes --package=@informalsystems/quint@0.35.1 quint verify specs/treasury_commitment.qnt --invariants boundedQuantities cancellationClearsPending lateFillIsVisible overfillIsVisible rejectedUpdatesAreVisible --max-steps=10
+      - name: Verify message application protocol model
+        run: npx --yes --package=@informalsystems/quint@0.35.1 quint verify specs/message_application.qnt --invariants bounded committedOnlyAfterGates rejectionIsAtomic duplicateIsIdempotent --max-steps=10
       - name: Run demo
         run: PYTHONPATH=src python examples/demo.py

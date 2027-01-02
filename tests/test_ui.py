@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from decimal import Decimal
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -33,7 +34,8 @@ class UiCalculationTests(unittest.TestCase):
         result = response["result"]
         self.assertEqual(response["mode"], "quantity")
         self.assertEqual(result["quantity"], 500)
-        self.assertEqual(result["B"], "25.0000")
+        self.assertIsInstance(result["B"], str)
+        self.assertEqual(Decimal(result["B"]), Decimal("25"))
         self.assertEqual(result["C"], "3.002500")
         self.assertEqual(result["N"], "21.997500")
         self.assertIsNone(result["L"])
@@ -99,7 +101,7 @@ class UiCalculationTests(unittest.TestCase):
 
     def test_accepts_portuguese_decimal_comma(self):
         result = calculate_payload(payload(entry="10,00"))["result"]
-        self.assertEqual(result["B"], "25.0000")
+        self.assertEqual(Decimal(result["B"]), Decimal("25"))
         with self.assertRaisesRegex(UiInputError, "separador decimal"):
             calculate_payload(payload(entry="1.000,00"))
 

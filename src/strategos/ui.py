@@ -154,6 +154,7 @@ def calculate_payload(payload: object) -> dict[str, Any]:
     )
     provision = _provision(data)
 
+    result: object
     if mode == "quantity":
         result = by_quantity(scenario, _required_integer(data, "quantity"))
     elif mode == "objective":

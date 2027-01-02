@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 
 from strategos import communication as protocol
+from strategos.calculation_transfer import synthetic_profile
+from strategos.interactive_proof import run
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = '2026-12-09T11:00:00-03:00'
@@ -95,8 +97,6 @@ class RefinedContract(unittest.TestCase):
         self.assertEqual(inspect(session, reused).items[0].code, 'INCOMPATIBLE_ABC_REVISION')
 
     def test_calculation_modes_use_local_configuration_and_deny_override(self):
-        from strategos.calculation_transfer import synthetic_profile
-
         plan = message('plan')
         session = protocol.Session(plan['session'], calculator=synthetic_profile())
         self.assertTrue(apply(session, plan).applied)
@@ -128,8 +128,6 @@ class RefinedContract(unittest.TestCase):
 
 class InteractiveProof(unittest.TestCase):
     def test_round_trip_uses_live_export_and_keeps_authorized_state(self):
-        from strategos.interactive_proof import run
-
         plan = message('plan')
         observation = message('observation')
         transcript = []

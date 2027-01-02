@@ -3,11 +3,12 @@ import importlib.util
 import unittest
 from decimal import Decimal as D
 
+from strategos import Config, Costs, Scenario, by_quantity, display
+
 
 class QuantitySlice(unittest.TestCase):
     def test_N01_N02_N03_N04_integral_results(self):
         self.assertIsNotNone(importlib.util.find_spec('strategos'), 'core not implemented')
-        from strategos import Config, Costs, Scenario, by_quantity, display
         config = Config('synthetic-instrument-v1', 100, D('.01'), 1000000, D('1000'))
         costs = Costs('synthetic-cost-v1', D('2'), D('.0001'))
         for direction, q, exit_, gross, fee, net, shown in [

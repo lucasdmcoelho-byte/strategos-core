@@ -30,10 +30,10 @@ O STRATEGOS separa três coisas:
 flowchart LR
     A[Pessoa ou assistente de IA<br/>propõe a intenção] -->|mensagem JSON estruturada| B[Validação de mensagens<br/>communication.py]
     B -->|prévia e autorização humana| C[Diário de operações<br/>operations.py / radar.py]
-    C --> D[Núcleo matemático determinístico<br/>Decimal, checagem de finitos<br/>__init__.py]
-    C --> E[Tesouraria<br/>exposição, margem, compromissos<br/>treasury*.py]
+    C --> D[Núcleo matemático determinístico<br/>Decimal, checagem de finitos<br/>calculation.py]
+    C --> E[Tesouraria<br/>exposição, margem, compromissos<br/>treasury.py]
     E --> F[Planejamento<br/>Matriz de Possibilidades<br/>Meta Restante<br/>Distribuição]
-    C --> G[(SQLite<br/>BEGIN IMMEDIATE<br/>versionamento, backups)]
+    C --> G[(SQLite<br/>comandos nomeados<br/>data_access.py)]
     E --> G
     H[Conciliação<br/>custos, resultados, provisão] --> G
     D --> I[A pessoa decide<br/>e executa]
@@ -72,7 +72,50 @@ A demo usa só dados sintéticos. Ela mostra o núcleo recusando entrada inváli
 PYTHONPATH=src:tests python -m unittest discover -s tests -v
 ```
 
-A suíte é a original desses módulos, com fixtures sintéticas. O GitHub Actions roda tudo em Python 3.11, 3.12 e 3.13.
+A suíte é a original desses módulos, com fixtures sintéticas. O GitHub Actions roda `mypy --strict` e os testes em Python 3.11, 3.12 e 3.13.
+
+```bash
+pip install -e ".[dev]"
+python -m mypy --strict src/strategos
+```
+
+## Organização do projeto
+
+```
+src/strategos/
+  settings.py              ids do aplicativo, versões, limites e outras constantes
+  data_access.py           comandos SQLite nomeados e parametrizados
+  codec.py                 codificação wire do diário
+  json_types.py            acessores verificados para JSON decodificado
+  calculation_types.py     registros de cálculo e validadores de entrada
+  calculation.py           matemática determinística (quantidade, objetivo, risco, capital)
+  __init__.py              API pública de cálculo
+  calculation_transfer_types.py, calculation_transfer.py
+                           perfis locais e pedidos de cálculo
+  communication_types.py, communication.py
+                           registros de mensagem, validação e estado da sessão
+  *.schema.json            schemas das mensagens
+  radar.py, operations.py  diários de planejamento e operações em SQLite
+  treasury_types.py, treasury.py
+                           registros da tesouraria e projeções de exposição/margem
+  store_types.py, treasury_store.py
+                           registros do diário financeiro, versionamento, backup/restore
+  reconciliation_types.py, reconciliation.py
+                           movimentos, custos, resultados relatados
+  tax_types.py, tax_provision.py
+                           provisão gerencial de imposto
+  tariff_types.py, tariff_profile.py
+                           estimativas documentadas de tarifas
+  integration_types.py, treasury_integration.py
+                           ponte tesouraria + operações e visões de planejamento
+  battle_trail.py, geometry_protocol.py, participation.py, desktop_adapter.py, interactive_proof.py
+                           módulos de apoio mantidos porque o núcleo depende deles
+  wire.py                  formato wire em inglês e compatibilidade com chaves em português depreciadas
+tests/                     testes unitários e fixtures sintéticas de mensagens
+examples/demo.py           demo executável
+DECISIONS.md               decisões de projeto e correções
+CHANGELOG.md               histórico de versões
+```
 
 ## Status do projeto
 

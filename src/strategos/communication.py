@@ -1,4 +1,6 @@
 """Candidate offline JSON boundary and in-memory protocol proof."""
+from __future__ import annotations
+
 
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -9,8 +11,14 @@ import json
 from pathlib import Path
 import re
 
-from .calculation_transfer import calculate
-from .wire import normalize_message
+from .calculation_transfer import calculate as calculate
+from .calculation_transfer_types import LocalProfile as LocalProfile
+from .communication_types import Application as Application, CommunicationError as CommunicationError, Preview as Preview, ReviewItem as ReviewItem, _State as _State
+from collections.abc import Iterable
+from typing import NoReturn, cast
+
+from .json_types import as_list, as_object, as_text
+from .wire import normalize_message as normalize_message
 
 
 VERSION = 'strategos/1'
@@ -18,10 +26,12 @@ RADAR_VERSION = 'strategos/1.1'
 OPERATIONS_VERSION = 'strategos/1.2'
 _VERSIONS = (VERSION, RADAR_VERSION, OPERATIONS_VERSION)
 _OPERATIONAL_TYPES = {'INTENT', 'ORDER', 'FILL', 'CLOSE_PNL'}
-_SCHEMA = json.loads(Path(__file__).with_name('communication.schema.json').read_text(encoding='utf-8'))
+_SCHEMA = as_object(json.loads(Path(__file__).with_name('communication.schema.json').read_text(encoding='utf-8')))
 _TYPES = {
-    _SCHEMA['$defs'][entry['$ref'].rsplit('/', 1)[-1]]['properties']['type']['const']
-    for entry in _SCHEMA['oneOf']
+    as_text(as_object(as_object(as_object(as_object(_SCHEMA['$defs'])[
+        as_text(as_object(entry)['$ref']).rsplit('/', 1)[-1]
+    ])['properties'])['type'])['const'])
+    for entry in as_list(_SCHEMA['oneOf'])
 }
 _OUTBOUND = {'STATE', 'REPORT', 'PENDING', 'CALCULATION_RESULT'}
 _FACTS = {'ORDER', 'FILL', 'CLOSE_PNL'}
@@ -31,38 +41,34 @@ _JSON_TYPES = {'object': dict, 'array': list, 'integer': int, 'string': str,
 IDEMPOTENCY_WINDOW = timedelta(minutes=5)
 
 
-def _content_hash(message):
+def _content_hash(message: dict[str, object]) -> str:
     # Include the message id. Two intents with the same sizing fields are distinct
     # decisions; only an exact duplicate packet inside the window is collapsed.
     canonical = json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     return sha256(canonical.encode('utf-8')).hexdigest()
 
 
-class CommunicationError(ValueError):
-    def __init__(self, code, path, detail):
-        self.code = code
-        self.path = path
-        self.detail = detail
-        super().__init__(f'{code} {path} {detail}')
 
 
-def _error(code, path, detail):
+def _error(code: str, path: str, detail: str) -> NoReturn:
     raise CommunicationError(code, path, detail)
 
 
-def _time(value, path):
-    if (type(value) is not str or not re.fullmatch(_SCHEMA['$defs']['time']['pattern'], value)
+def _time(value: object, path: str) -> datetime:
+    pattern = as_text(as_object(as_object(_SCHEMA['$defs'])['time'])['pattern'])
+    if (type(value) is not str or not re.fullmatch(pattern, value)
             or value.endswith('-00:00')):
         _error('INVALID_TIMESTAMP', path, 'Provide a date and time with a known timezone.')
-    if value[-1] != 'Z' and (int(value[-5:-3]) >= 24 or int(value[-2:]) >= 60):
+    text = as_text(value)
+    if text[-1] != 'Z' and (int(text[-5:-3]) >= 24 or int(text[-2:]) >= 60):
         _error('INVALID_TIMESTAMP', path, 'Invalid timezone offset.')
     try:
-        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return datetime.fromisoformat(text.replace('Z', '+00:00'))
     except ValueError:
         _error('INVALID_TIMESTAMP', path, 'Invalid date, time, or timezone.')
 
 
-def _pairs(pairs):
+def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = {}
     for key, value in pairs:
         if key in result:
@@ -71,14 +77,14 @@ def _pairs(pairs):
     return result
 
 
-def _constant(value):
+def _constant(value: str) -> None:
     _error('INVALID_JSON', '$', f'Invalid JSON constant: {value}.')
 
 
-def _decode(raw):
+def _decode(raw: object) -> object:
     if type(raw) is not str:
         _error('INVALID_JSON', '$', 'Provide JSON text.')
-    text = raw.strip()
+    text = as_text(raw).strip()
     block = _FENCE.fullmatch(text)
     if block:
         text = block[1]
@@ -97,94 +103,130 @@ def _decode(raw):
         _error('INVALID_JSON', '$', str(error))
 
 
-def _check(value, spec, path='$'):
+def _check(value: object, spec: dict[str, object], path: str = '$') -> None:
     """Evaluate the JSON Schema keywords used by the bundled candidate."""
     if '$ref' in spec:
-        _check(value, _SCHEMA['$defs'][spec['$ref'].rsplit('/', 1)[-1]], path)
+        reference = as_text(spec['$ref']).rsplit('/', 1)[-1]
+        _check(value, as_object(as_object(_SCHEMA['$defs'])[reference]), path)
         return
     if 'anyOf' in spec:
         if value is not None:
-            _check(value, spec['anyOf'][0], path)
+            _check(value, as_object(as_list(spec['anyOf'])[0]), path)
         return
     if 'oneOf' in spec:
-        for branch in spec['oneOf']:
+        for branch in as_list(spec['oneOf']):
             try:
-                _check(value, branch, path)
+                _check(value, as_object(branch), path)
                 return
             except CommunicationError:
                 continue
         _error('INVALID_VALUE', path, 'No schema variant matches.')
-    if 'type' in spec and type(value) is not _JSON_TYPES[spec['type']]:
+    if 'type' in spec and type(value) is not _JSON_TYPES[as_text(spec['type'])]:
         _error('INVALID_TYPE', path, f'Expected type: {spec["type"]}.')
     if 'const' in spec and (type(value) is not type(spec['const']) or value != spec['const']):
         _error('INVALID_VALUE', path, 'Value incompatible with the version or category.')
-    if 'enum' in spec and value not in spec['enum']:
+    if 'enum' in spec and value not in as_list(spec['enum']):
         _error('INVALID_VALUE', path, f'Allowed values: {spec["enum"]}.')
     if 'properties' in spec:
-        for key in value:
-            if key not in spec['properties']:
-                _error('UNKNOWN_FIELD', f'{path}.{key}', 'Field outside the candidate contract.')
-        for key in spec['required']:
-            if key not in value:
-                _error('REQUIRED_FIELD', f'{path}.{key}', 'Required field missing.')
-        for key, child in value.items():
-            _check(child, spec['properties'][key], f'{path}.{key}')
+        properties = as_object(spec['properties'])
+        mapping = as_object(value)
+        for key in mapping:
+            field = as_text(key)
+            if field not in properties:
+                _error('UNKNOWN_FIELD', f'{path}.{field}', 'Field outside the candidate contract.')
+        for required_key in as_list(spec['required']):
+            if as_text(required_key) not in mapping:
+                _error('REQUIRED_FIELD', f'{path}.{required_key}', 'Required field missing.')
+        for key, child in mapping.items():
+            field = as_text(key)
+            _check(child, as_object(properties[field]), f'{path}.{field}')
     if 'items' in spec:
-        if len(value) < spec['minItems']:
+        items = as_list(value)
+        minimum_items = spec['minItems']
+        assert isinstance(minimum_items, int)
+        if len(items) < minimum_items:
             _error('INVALID_VALUE', path, 'Not enough items.')
-        for index, child in enumerate(value):
-            _check(child, spec['items'], f'{path}[{index}]')
-    if ('minimum' in spec and value < spec['minimum']
-            or 'maximum' in spec and value > spec['maximum']):
-        _error('INVALID_VALUE', path, 'Integer outside the allowed domain.')
+        for index, child in enumerate(items):
+            _check(child, as_object(spec['items']), f'{path}[{index}]')
+    if 'minimum' in spec or 'maximum' in spec:
+        assert isinstance(value, int)
+        if 'minimum' in spec:
+            minimum = spec['minimum']
+            assert isinstance(minimum, int)
+            if value < minimum:
+                _error('INVALID_VALUE', path, 'Integer outside the allowed domain.')
+        if 'maximum' in spec:
+            maximum = spec['maximum']
+            assert isinstance(maximum, int)
+            if value > maximum:
+                _error('INVALID_VALUE', path, 'Integer outside the allowed domain.')
     if 'format' in spec:
         _time(value, path)
     if 'pattern' in spec:
-        pattern = spec['pattern']
-        matches = re.fullmatch(pattern, value) if pattern.startswith('^') else re.search(pattern, value)
+        pattern = as_text(spec['pattern'])
+        text = as_text(value)
+        matches = re.fullmatch(pattern, text) if pattern.startswith('^') else re.search(pattern, text)
         if not matches:
             _error('INVALID_VALUE', path, 'Format incompatible with the schema.')
-    if ('minLength' in spec and len(value) < spec['minLength']
-            or 'maxLength' in spec and len(value) > spec['maxLength']):
-        _error('INVALID_VALUE', path, 'Length outside the allowed domain.')
+    if 'minLength' in spec or 'maxLength' in spec:
+        length = len(as_text(value))
+        if 'minLength' in spec:
+            minimum_length = spec['minLength']
+            assert isinstance(minimum_length, int)
+            if length < minimum_length:
+                _error('INVALID_VALUE', path, 'Length outside the allowed domain.')
+        if 'maxLength' in spec:
+            maximum_length = spec['maxLength']
+            assert isinstance(maximum_length, int)
+            if length > maximum_length:
+                _error('INVALID_VALUE', path, 'Length outside the allowed domain.')
 
 
-def _required(data, keys):
+def _required(data: dict[str, object], keys: tuple[str, ...]) -> None:
     for key in keys:
         if key not in data:
             _error('REQUIRED_FIELD', f'$.data.{key}', 'Field required for this operation.')
 
 
-def _compare_limits(lower, upper):
-    if Decimal(lower) > Decimal(upper):
+def _compare_limits(lower: object, upper: object) -> None:
+    if Decimal(as_text(lower)) > Decimal(as_text(upper)):
         _error('INVALID_RANGE', '$.data', 'Lower bound is greater than the upper bound.')
 
 
-def _validate_values(message):
-    kind, data = message['type'], message['data']
+def _validate_values(message: dict[str, object]) -> None:
+    kind, data = as_text(message['type']), as_object(message['data'])
     if kind == 'STATE' and 'operational' in data and message['schema'] != OPERATIONS_VERSION:
         _error('OPERATIONAL_VERSION_REQUIRED', '$.schema', 'Operational context requires version 1.2.')
-    for region in data.get('regions', ()):
+    regions = data.get('regions', ())
+    assert isinstance(regions, (list, tuple))
+    for region in regions:
         if region is not None:
-            _compare_limits(region['minimum'], region['maximum'])
-    scenarios = set()
-    for scenario in data.get('scenarios', ()):
+            bounds = as_object(region)
+            _compare_limits(bounds['minimum'], bounds['maximum'])
+    scenarios: set[object] = set()
+    for raw_scenario in as_list(data.get('scenarios', [])):
+        scenario = as_object(raw_scenario)
         if scenario['id'] in scenarios:
             _error('DUPLICATE_ID', '$.data.scenarios', 'Duplicate scenario id in the plan.')
         scenarios.add(scenario['id'])
         region = scenario['entry']
         if region is not None:
-            _compare_limits(region['minimum'], region['maximum'])
-        conditions = set()
-        for condition in scenario['conditions']:
+            bounds = as_object(region)
+            _compare_limits(bounds['minimum'], bounds['maximum'])
+        conditions: set[object] = set()
+        for raw_condition in as_list(scenario['conditions']):
+            condition = as_object(raw_condition)
             if condition['id'] in conditions:
                 _error('DUPLICATE_ID', '$.data.scenarios.conditions', 'Duplicate condition id.')
             conditions.add(condition['id'])
             if condition.get('operator') == 'range':
                 _compare_limits(condition['minimum'], condition['maximum'])
-    for strategy in [data.get('strategy', {}), *(
-        item.get('strategy', {}) for item in data.get('scenarios', ())
+    raw_scenarios = data.get('scenarios', ())
+    scenario_rows = as_list(raw_scenarios) if isinstance(raw_scenarios, list) else []
+    for strategy_value in [data.get('strategy', {}), *(
+        as_object(item).get('strategy', {}) for item in scenario_rows
     )]:
+        strategy = as_object(strategy_value)
         if 'information_cutoff' in strategy:
             _timestamp_order(_time(strategy['information_cutoff'], '$.data.strategy.information_cutoff'),
                              _time(message['created_at'], '$.created_at'),
@@ -214,85 +256,51 @@ def _validate_values(message):
                 _error('INVALID_VALUE', '$.data', 'Quantity or price applies only to an amendment.')
     if kind in {'FILL', 'CLOSE_PNL'} and 'costs' in data:
         _required(data, ('currency',))
-        if data['costs'] is not None and Decimal(data['costs']) < 0:
+        if data['costs'] is not None and Decimal(as_text(data['costs'])) < 0:
             _error('INVALID_VALUE', '$.data.costs', 'Reported cost must be non-negative.')
 
 
-def validate(raw: str) -> dict:
+def validate(raw: str) -> dict[str, object]:
     """Validate a standalone message. Session and authority checks follow in preview."""
-    message = _decode(raw)
-    if type(message) is not dict:
+    decoded = _decode(raw)
+    if type(decoded) is not dict:
         _error('INVALID_SCHEMA', '$', 'The packet must be a single JSON object.')
+    message = as_object(decoded)
     if message.get('schema') not in _VERSIONS:
         _error('INVALID_SCHEMA', '$.schema', 'Incompatible version.')
     kind = message.get('type')
     if type(kind) is not str or kind not in _TYPES:
         _error('INVALID_SCHEMA', '$.type', 'Unknown category.')
     definition = f'v12{kind}' if message['schema'] == OPERATIONS_VERSION and kind in _OPERATIONAL_TYPES else kind
-    _check(message, _SCHEMA['$defs'][definition])
-    _validate_values(message)
-    return message
+    _check(message, as_object(as_object(_SCHEMA['$defs'])[definition]))
+    typed = message
+    _validate_values(typed)
+    return typed
 
 
-@dataclass(frozen=True)
-class ReviewItem:
-    original: str
-    status: str
-    message: dict | None = None
-    code: str | None = None
-    path: str | None = None
-    detail: str | None = None
-    effects: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class Preview:
-    items: tuple[ReviewItem, ...]
-    base_version: int
-
-    @property
-    def valid(self):
-        return bool(self.items) and all(item.code is None for item in self.items)
 
 
-@dataclass(frozen=True)
-class Application:
-    applied: bool
-    items: tuple[ReviewItem, ...]
 
 
-@dataclass
-class _State:
-    plans: dict = field(default_factory=dict)
-    observations: dict = field(default_factory=dict)
-    events: dict = field(default_factory=dict)
-    queries: dict = field(default_factory=dict)
-    calculations: dict = field(default_factory=dict)
-    abc: dict = field(default_factory=dict)
-    priorities: dict = field(default_factory=dict)
-    orders: set = field(default_factory=set)
-    fills: dict = field(default_factory=dict)
-    receipts: dict = field(default_factory=dict)
-    version: int = 0
-
-    @property
-    def snapshot_id(self):
-        return f'snapshot-{self.version}'
 
 
-def _timestamp_order(earlier, later, path):
+def _timestamp_order(earlier: datetime, later: datetime, path: str) -> None:
     if earlier > later:
         _error('INVALID_TEMPORAL_ORDER', path, 'Timestamp is later than the allowed mark.')
 
 
-def _reference(value, collection, path):
+def _reference(value: object, collection: object, path: str) -> object:
+    if not isinstance(collection, (dict, set, frozenset, list, tuple)):
+        raise TypeError('collection')
     if value not in collection:
         _error('UNKNOWN_REFERENCE', path, f'Unknown reference: {value}.')
     return collection[value] if isinstance(collection, dict) else value
 
 
-def _check_temporality(message, now):
-    data = message['data']
+def _check_temporality(message: dict[str, object], now: datetime) -> datetime:
+    data = as_object(message['data'])
     created = _time(message['created_at'], '$.created_at')
     if created > now:
         _error('FUTURE_DATA', '$.created_at', 'Message is later than the validation time.')
@@ -309,14 +317,23 @@ def _check_temporality(message, now):
     return created
 
 
-def _strategy_updates(state, plan_id, data, *, frozen_originals):
+def _strategy_updates(state: _State, plan_id: object, data: dict[str, object], *, frozen_originals: bool) -> None:
     """Stage explicit A/B/C updates and retain the latest revision per namespace."""
-    updates = {}
-    scopes = [(None, data.get('strategy', {}))]
-    scopes.extend((row['id'], row.get('strategy', {})) for row in data.get('scenarios', ()))
+    updates: dict[tuple[str, str | None, str], dict[str, object]] = {}
+    owner = as_text(plan_id)
+    scopes: list[tuple[str | None, dict[str, object]]] = [(None, as_object(data.get('strategy', {})))]
+    scenarios = data.get('scenarios', ())
+    if isinstance(scenarios, list):
+        for raw in scenarios:
+            row = as_object(raw)
+            scopes.append((as_text(row['id']), as_object(row.get('strategy', {}))))
     for scenario_id, strategy in scopes:
-        for record in strategy.get('abc_records', ()):
-            key = (plan_id, scenario_id, record['id'])
+        records = strategy.get('abc_records', ())
+        if not isinstance(records, (list, tuple)):
+            continue
+        for raw_record in records:
+            record = as_object(raw_record)
+            key = (owner, scenario_id, as_text(record['id']))
             if key in updates:
                 _error('DUPLICATE_ID', '$.data.strategy.abc_records', 'Duplicate A/B/C id.')
             previous = state.abc.get(key)
@@ -329,9 +346,12 @@ def _strategy_updates(state, plan_id, data, *, frozen_originals):
             if previous is None:
                 valid = record['revision'] == 1 and 'previous_revision' not in record
             else:
+                revision = record['revision']
+                previous_revision = previous['revision']
+                assert isinstance(revision, int) and isinstance(previous_revision, int)
                 valid = (record['type'] == previous['type']
-                         and record.get('previous_revision') == previous['revision']
-                         and record['revision'] == previous['revision'] + 1)
+                         and record.get('previous_revision') == previous_revision
+                         and revision == previous_revision + 1)
             if not valid:
                 _error('INCOMPATIBLE_ABC_REVISION', '$.data.strategy.abc_records',
                        'Use initial revision 1 or link the immediately previous revision.')
@@ -339,7 +359,7 @@ def _strategy_updates(state, plan_id, data, *, frozen_originals):
     state.abc.update(updates)
 
 
-def _merge_strategy(state, plan_id, scenario_id, previous, update):
+def _merge_strategy(state: _State, plan_id: object, scenario_id: str | None, previous: dict[str, object], update: dict[str, object]) -> dict[str, object]:
     strategy = previous | update
     if 'abc_records' in update:
         strategy['abc_records'] = [
@@ -352,9 +372,9 @@ def _merge_strategy(state, plan_id, scenario_id, previous, update):
 class Session:
     """In-memory synthetic state. The caller supplies the clock and human decisions."""
 
-    def __init__(self, session_id: str, *, evidence_ids=(), position_ids=(), calculator=None,
-                 wire_version=VERSION):
-        _check(session_id, _SCHEMA['$defs']['id'], '$.session')
+    def __init__(self, session_id: str, *, evidence_ids: tuple[str, ...] | list[str] = (), position_ids: tuple[str, ...] | list[str] = (), calculator: object = None,
+                 wire_version: str = VERSION) -> None:
+        _check(session_id, as_object(as_object(_SCHEMA['$defs'])['id']), '$.session')
         self._session_id = session_id
         self._evidence = frozenset(evidence_ids)
         self._positions = frozenset(position_ids)
@@ -364,14 +384,15 @@ class Session:
         self._wire_version = wire_version
         self._state = _State()
 
-    def _register_evidence_ids(self, identifiers):
-        self._evidence = self._evidence.union(identifiers)
+    def _register_evidence_ids(self, identifiers: object) -> None:
+        assert isinstance(identifiers, Iterable)
+        self._evidence = self._evidence.union(as_text(item) for item in identifiers)
 
-    def preview(self, originals, *, now: str) -> Preview:
+    def preview(self, originals: object, *, now: str) -> Preview:
         review, _ = self._evaluate(originals, _time(now, '$.now'))
         return review
 
-    def apply(self, preview: Preview, *, authorized: bool, now: str, confirmed_ids=()) -> Application:
+    def apply(self, preview: Preview, *, authorized: bool, now: str, confirmed_ids: object = ()) -> Application:
         if not preview.valid:
             return Application(False, preview.items)
         if authorized is not True:
@@ -382,7 +403,8 @@ class Session:
             ))
         if isinstance(confirmed_ids, str):
             _error('INVALID_TYPE', '$.confirmations', 'Provide a collection of confirmed ids.')
-        confirmed = frozenset(confirmed_ids)
+        assert isinstance(confirmed_ids, Iterable)
+        confirmed = frozenset(as_text(item) for item in confirmed_ids)
         updated, staged = self._evaluate(
             (item.original for item in preview.items), _time(now, '$.now'), confirmed,
         )
@@ -403,10 +425,12 @@ class Session:
             for item in updated.items
         ))
 
-    def _evaluate(self, originals, now, confirmed=None):
+    def _evaluate(self, originals: object, now: datetime, confirmed: frozenset[str] | None = None) -> tuple[Preview, _State]:
         staged = deepcopy(self._state)
-        items = []
+        items: list[ReviewItem] = []
+        assert isinstance(originals, Iterable)
         for original in originals:
+            assert isinstance(original, str)
             message = None
             try:
                 message = validate(original)
@@ -423,8 +447,8 @@ class Session:
             items.append(item)
         return Preview(tuple(items), self._state.version), staged
 
-    def _stage(self, state, original, message, now, confirmed):
-        identifier, kind, data = message['id'], message['type'], message['data']
+    def _stage(self, state: _State, original: str, message: dict[str, object], now: datetime, confirmed: frozenset[str] | None) -> tuple[str, ...] | None:
+        identifier, kind, data = as_text(message['id']), as_text(message['type']), as_object(message['data'])
         if message['session'] != self._session_id:
             _error('SESSION_MISMATCH', '$.session', 'The message belongs to another session.')
         if kind in _OUTBOUND:
@@ -443,17 +467,27 @@ class Session:
             _error('HUMAN_CONFIRMATION_REQUIRED', '$.id', 'Confirm the fact outside the JSON.')
         correction = None
         if 'corrects' in message:
-            correction = _reference(message['corrects'], state.events, '$.corrects').message
+            previous_event = _reference(message['corrects'], state.events, '$.corrects')
+            assert isinstance(previous_event, ReviewItem) and previous_event.message is not None
+            correction = previous_event.message
             if correction['type'] != kind:
                 _error('INCOHERENT_CORRECTION', '$.corrects', 'A correction must keep the category.')
             _timestamp_order(_time(correction['created_at'], '$.corrects'), created, '$.created_at')
-        for evidence in data.get('evidence', ()):
-            _reference(evidence, self._evidence, '$.data.evidence')
+        evidence_rows = data.get('evidence', ())
+        if isinstance(evidence_rows, (list, tuple)):
+            for evidence in evidence_rows:
+                _reference(evidence, self._evidence, '$.data.evidence')
         if kind in {'PLAN', 'REVISION'}:
-            for scenario in data.get('scenarios', ()):
-                for condition in scenario['conditions']:
-                    for evidence in condition.get('evidence', ()):
-                        _reference(evidence, self._evidence, '$.data.scenarios.conditions.evidence')
+            scenario_rows = data.get('scenarios', ())
+            if isinstance(scenario_rows, list):
+                for raw_scenario in scenario_rows:
+                    scenario = as_object(raw_scenario)
+                    for raw_condition in as_list(scenario['conditions']):
+                        condition = as_object(raw_condition)
+                        condition_evidence = condition.get('evidence', ())
+                        if isinstance(condition_evidence, (list, tuple)):
+                            for evidence in condition_evidence:
+                                _reference(evidence, self._evidence, '$.data.scenarios.conditions.evidence')
         if kind in {'PLAN', 'REVISION', 'INVALIDATION', 'EVALUATION', 'INTENT', 'CALCULATION_REQUEST'}:
             effects = self._plan_event(state, message, now)
         elif kind == 'OBSERVATION':
@@ -461,15 +495,16 @@ class Session:
         elif kind in _FACTS:
             effects = self._fact_event(state, message, correction)
         elif kind == 'PRIORITIZATION':
-            prior = state.priorities.get(data['asset'])
+            asset = as_text(data['asset'])
+            prior = state.priorities.get(asset)
             if prior and created < _time(prior['created_at'], '$.data.priorities'):
                 _error('STALE_DATA', '$.created_at', 'A more recent priority already exists on the Radar.')
-            state.priorities[data['asset']] = data | {
+            state.priorities[asset] = data | {
                 'message_id': identifier, 'origin': message['origin'], 'created_at': message['created_at'],
             }
             effects = ('PRIORITY_DECLARED',)
         elif kind == 'QUERY':
-            filters = data.get('filters', {})
+            filters = as_object(data.get('filters', {}))
             for key, collection in (('plan_id', state.plans), ('order_id', state.orders),
                                     ('position_id', self._positions)):
                 if key in filters:
@@ -485,19 +520,25 @@ class Session:
         state.version += 1
         return effects
 
-    def _plan_event(self, state, message, now):
-        kind, data = message['type'], message['data']
-        plan_id = message.get('plan_id')
+    def _plan_event(self, state: _State, message: dict[str, object], now: datetime) -> tuple[str, ...]:
+        kind, data = as_text(message['type']), as_object(message['data'])
+        raw_plan_id = message.get('plan_id')
         frozen = self._wire_version != VERSION or message['schema'] != VERSION
         if kind == 'PLAN':
+            plan_id = as_text(raw_plan_id)
             if plan_id in state.plans:
                 _error('EVENT_CONFLICT', '$.plan_id', 'An existing plan requires a revision message.')
             _strategy_updates(state, plan_id, data, frozen_originals=frozen)
             state.plans[plan_id] = (message, data, 1, 'active')
             return ('PLAN_PROPOSED',)
-        if plan_id is None:
+        if raw_plan_id is None:
             return ('INTENT_SIMULATED',)
-        previous, current, revision, status = _reference(plan_id, state.plans, '$.plan_id')
+        plan_id = as_text(raw_plan_id)
+        stored = _reference(plan_id, state.plans, '$.plan_id')
+        assert isinstance(stored, tuple)
+        previous, current, revision, status = stored
+        assert isinstance(previous, dict) and isinstance(current, dict)
+        assert isinstance(revision, int) and isinstance(status, str)
         if message['base_revision'] != revision:
             _error('STALE_REVISION', '$.base_revision', f'Current revision: {revision}. Export the current state.')
         if 'snapshot_id' in data and data['snapshot_id'] != state.snapshot_id:
@@ -506,7 +547,8 @@ class Session:
                          _time(message['created_at'], '$.created_at'), '$.created_at')
         if kind == 'REVISION':
             frozen = frozen or any(
-                event.message.get('plan_id') == plan_id and event.message['schema'] != VERSION
+                event.message is not None and event.message.get('plan_id') == plan_id
+                and event.message['schema'] != VERSION
                 for event in state.events.values()
             )
             _strategy_updates(state, plan_id, data, frozen_originals=frozen)
@@ -514,17 +556,18 @@ class Session:
                                  if key not in {'reason', 'snapshot_id'}}
             if 'strategy' in data:
                 changed['strategy'] = _merge_strategy(
-                    state, plan_id, None, current.get('strategy', {}), data['strategy'],
+                    state, plan_id, None, as_object(current.get('strategy', {})), as_object(data['strategy']),
                 )
             if 'scenarios' in data:
-                prior = {row['id']: row for row in current['scenarios']}
+                prior = {as_text(as_object(row)['id']): as_object(row) for row in as_list(current['scenarios'])}
                 changed['scenarios'] = [
                     row | {'strategy': _merge_strategy(
-                        state, plan_id, row['id'], prior.get(row['id'], {}).get('strategy', {}),
-                        row.get('strategy', {}),
+                        state, plan_id, as_text(row['id']),
+                        as_object(prior.get(as_text(row['id']), {}).get('strategy', {})),
+                        as_object(row.get('strategy', {})),
                     )}
-                    if 'strategy' in row or 'strategy' in prior.get(row['id'], {}) else row
-                    for row in data['scenarios']
+                    if 'strategy' in row or 'strategy' in prior.get(as_text(row['id']), {}) else row
+                    for row in (as_object(item) for item in as_list(data['scenarios']))
                 ]
             state.plans[plan_id] = (message, changed, revision + 1, 'active')
             return ('PLAN_REVISED',)
@@ -537,10 +580,12 @@ class Session:
         if kind == 'INTENT' and data['asset'] != current['asset']:
             _error('INCOHERENT_REFERENCE', '$.data.asset', 'Asset differs from the plan.')
         if 'scenario_id' in data:
-            scenarios = {scenario['id']: scenario for scenario in current['scenarios']}
-            scenario = _reference(data['scenario_id'], scenarios, '$.data.scenario_id')
+            scenarios = {as_text(as_object(scenario)['id']): as_object(scenario) for scenario in as_list(current['scenarios'])}
+            scenario = as_object(_reference(data['scenario_id'], scenarios, '$.data.scenario_id'))
             if kind == 'CALCULATION_REQUEST':
-                state.calculations[message['id']] = calculate(self._calculator, scenario, data)
+                calculator = self._calculator
+                assert calculator is None or isinstance(calculator, LocalProfile)
+                state.calculations[as_text(message['id'])] = calculate(calculator, scenario, data)
                 return ('CALCULATION_SIMULATED',)
             if kind == 'INTENT':
                 if (scenario['side'] == 'neutral' or scenario['entry'] is None
@@ -550,32 +595,38 @@ class Session:
                 if data['side'] != scenario['side']:
                     _error('INCOHERENT_REFERENCE', '$.data.side', 'Side differs from the scenario.')
             if kind == 'EVALUATION':
-                conditions = {condition['id']: condition for condition in scenario['conditions']}
-                condition = _reference(data['condition_id'], conditions, '$.data.condition_id')
+                conditions = {as_text(as_object(condition)['id']): as_object(condition) for condition in as_list(scenario['conditions'])}
+                condition = as_object(_reference(data['condition_id'], conditions, '$.data.condition_id'))
                 if 'valid_until' in condition and _time(condition['valid_until'], '$.data.valid_until') <= now:
                     _error('EXPIRED_DATA', '$.data.condition_id', 'Condition expired.')
-                for event_id in data.get('observation_ids', ()):
-                    event = _reference(event_id, state.events, '$.data.observation_ids').message
+                observation_ids = data.get('observation_ids', ())
+                assert isinstance(observation_ids, (list, tuple))
+                for event_id in observation_ids:
+                    referenced = _reference(event_id, state.events, '$.data.observation_ids')
+                    assert isinstance(referenced, ReviewItem) and referenced.message is not None
+                    event = referenced.message
                     observed = _time(data['observed_at'], '$.data.observed_at')
+                    event_data = as_object(event['data'])
                     if event['type'] != 'OBSERVATION' or not any(
-                        row['asset'] == current['asset'] and 'value' in row
-                        and _time(row['observed_at'], '$.data.observation_ids') <= observed
-                        and now < _time(row['valid_until'], '$.data.observation_ids')
-                        for row in event['data']['items']
+                        as_object(row)['asset'] == current['asset'] and 'value' in as_object(row)
+                        and _time(as_object(row)['observed_at'], '$.data.observation_ids') <= observed
+                        and now < _time(as_object(row)['valid_until'], '$.data.observation_ids')
+                        for row in as_list(event_data['items'])
                     ):
                         _error('INCOHERENT_REFERENCE', '$.data.observation_ids',
                                'Evaluation requires a current observation of the same asset.')
         return ('EVALUATION_RECORDED',) if kind == 'EVALUATION' else ('INTENT_SIMULATED',)
 
-    def _observation_event(self, state, message, correction, created, now):
-        effects = []
-        keys = set()
-        staged_rows = {}
-        original_keys = set()
+    def _observation_event(self, state: _State, message: dict[str, object], correction: dict[str, object] | None, created: datetime, now: datetime) -> tuple[str, ...]:
+        effects: list[str] = []
+        keys: set[tuple[str, str]] = set()
+        staged_rows: dict[tuple[str, str], dict[str, object]] = {}
+        original_keys: set[tuple[object, object]] = set()
         if correction:
-            original_keys = {(row['asset'], row['field']) for row in correction['data']['items']}
-        for row in message['data']['items']:
-            key = (row['asset'], row['field'])
+            original_keys = {(as_object(row)['asset'], as_object(row)['field']) for row in as_list(as_object(correction['data'])['items'])}
+        for raw_row in as_list(as_object(message['data'])['items']):
+            row = as_object(raw_row)
+            key = (as_text(row['asset']), as_text(row['field']))
             if key in keys:
                 _error('DUPLICATE_ID', '$.data.items', 'The same asset field is repeated in the batch.')
             keys.add(key)
@@ -608,12 +659,12 @@ class Session:
         state.observations.update(staged_rows)
         return tuple(effects)
 
-    def _fact_event(self, state, message, correction):
+    def _fact_event(self, state: _State, message: dict[str, object], correction: dict[str, object] | None) -> tuple[str, ...]:
         if message['schema'] == OPERATIONS_VERSION:
             _error('OPERATIONAL_FACT_REQUIRES_MODE', '$.schema', 'Open operational recording mode.')
-        kind, data = message['type'], message['data']
+        kind, data = as_text(message['type']), as_object(message['data'])
         key = 'position_id' if kind == 'CLOSE_PNL' else 'order_id'
-        entity = message[key]
+        entity = as_text(message[key])
         if correction and correction[key] != entity:
             _error('INCOHERENT_CORRECTION', '$.corrects', 'A correction must keep the reference.')
         if kind == 'ORDER':
@@ -625,8 +676,8 @@ class Session:
                 _reference(entity, state.orders, '$.order_id')
         elif kind == 'FILL':
             _reference(entity, state.orders, '$.order_id')
-            fill = data['fill_id']
-            if correction and correction['data']['fill_id'] != fill:
+            fill = as_text(data['fill_id'])
+            if correction and as_object(correction['data'])['fill_id'] != fill:
                 _error('INCOHERENT_CORRECTION', '$.data.fill_id', 'Fill identifier mismatch.')
             if fill in state.fills and not correction:
                 _error('EVENT_CONFLICT', '$.data.fill_id', 'Fill identifier already recorded.')
@@ -639,55 +690,57 @@ class Session:
         """Return original state events and validation outcomes, in application order."""
         return deepcopy(tuple(self._state.events.values()))
 
-    def _export(self, kind, identifier, now, data, **references):
+    def _export(self, kind: str, identifier: str, now: str, data: dict[str, object], **references: object) -> dict[str, object]:
         _time(now, '$.now')
         message = {'schema': self._wire_version, 'id': identifier, 'type': kind, 'session': self._session_id,
                    'created_at': now, 'origin': 'strategos', 'data': data, **references}
         return validate(json.dumps(message, ensure_ascii=False))
 
-    def _export_with_references(self, kind, identifier, now, data):
+    def _export_with_references(self, kind: str, identifier: str, now: str, data: dict[str, object]) -> dict[str, object]:
         result = self._export(kind, identifier, now, data)
-        for reference in result['data']['references']:
+        for reference in as_list(as_object(result['data'])['references']):
             _reference(reference, self._state.events, '$.data.references')
         return result
 
     def export_report(self, identifier: str, *, now: str, summary: str, references: list[str],
-                      calculations: list[dict] | None = None) -> dict:
-        data = {'snapshot_id': self._state.snapshot_id, 'summary': summary, 'references': references}
+                      calculations: list[dict[str, object]] | None = None) -> dict[str, object]:
+        data: dict[str, object] = {'snapshot_id': self._state.snapshot_id, 'summary': summary, 'references': references}
         if calculations is not None:
             data['calculations'] = calculations
         return self._export_with_references('REPORT', identifier, now, data)
 
     def export_pending(self, identifier: str, *, now: str, question: str, reason: str,
-                       references: list[str]) -> dict:
-        data = {'snapshot_id': self._state.snapshot_id, 'question': question, 'reason': reason,
+                       references: list[str]) -> dict[str, object]:
+        data: dict[str, object] = {'snapshot_id': self._state.snapshot_id, 'question': question, 'reason': reason,
                 'references': references}
         return self._export_with_references('PENDING', identifier, now, data)
 
-    def export_calculation(self, request_id: str, identifier: str, *, now: str) -> dict:
-        result = _reference(request_id, self._state.calculations, '$.data.request_id')
+    def export_calculation(self, request_id: str, identifier: str, *, now: str) -> dict[str, object]:
+        result = as_object(_reference(request_id, self._state.calculations, '$.data.request_id'))
         request = self._state.events[request_id].message
+        assert request is not None
         return self._export('CALCULATION_RESULT', identifier, now,
                             result | {'request_id': request_id},
                             plan_id=request['plan_id'], base_revision=request['base_revision'])
 
-    def _plan_context(self, key, plan, history):
+    def _plan_context(self, key: str, plan: tuple[dict[str, object], dict[str, object], int, str], history: list[dict[str, object]]) -> dict[str, object]:
         current, revision = plan[1:3]
         linked_ids = dict.fromkeys(
             identifier for event in history if event['type'] == 'EVALUATION'
-            for identifier in event['data'].get('observation_ids', ())
+            for identifier in as_list(as_object(event['data']).get('observation_ids', []))
         )
-        linked = []
+        linked: list[dict[str, object]] = []
         for identifier in linked_ids:
-            event = self._state.events[identifier].message
-            rows = [row for row in event['data']['items'] if row['asset'] == current['asset']]
-            projection = {key: event[key] for key in ('id', 'origin', 'created_at', 'corrects') if key in event}
+            event = self._state.events[as_text(identifier)].message
+            assert event is not None
+            rows = [row for row in as_list(as_object(event['data'])['items']) if as_object(row)['asset'] == current['asset']]
+            projection = {name: event[name] for name in ('id', 'origin', 'created_at', 'corrects') if name in event}
             linked.append(projection | {'items': rows})
         return {'plan_id': key, 'revision': revision, 'current': current | {'revision': revision},
                 'history': history, 'referenced_observations': linked}
 
-    def export_state(self, identifier: str, *, now: str, asset=None, plan_id=None,
-                     session=None, detailed=False) -> dict:
+    def export_state(self, identifier: str, *, now: str, asset: str | None = None, plan_id: str | None = None,
+                     session: str | None = None, detailed: bool = False) -> dict[str, object]:
         instant = _time(now, '$.now')
         state = self._state
         if session is not None and session != self._session_id:
@@ -707,18 +760,19 @@ class Session:
              'message_id': message['id'], 'valid_until': data['valid_until']}
             for plan_id, (message, data, revision, status) in selected.items()
         ]
-        records = []
-        context_history = {key: [] for key in selected}
+        records: list[dict[str, object]] = []
+        context_history: dict[str, list[dict[str, object]]] = {key: [] for key in selected}
         observations = [row for row in state.observations.values()
                         if (asset is None and plan_id is None) or row['asset'] in assets]
         observation_ids = {row['message_id'] for row in observations}
         for identifier_in_state, record in state.events.items():
+            assert record.message is not None
             owner = record.message.get('plan_id')
             kind = record.message['type']
-            if owner in selected and kind in {'PLAN', 'REVISION', 'INVALIDATION', 'EVALUATION'}:
+            if isinstance(owner, str) and owner in selected and kind in {'PLAN', 'REVISION', 'INVALIDATION', 'EVALUATION'}:
                 context_history[owner].append(record.message)
             if (asset is not None or plan_id is not None) and owner not in selected:
-                is_priority = kind == 'PRIORITIZATION' and record.message['data']['asset'] in assets
+                is_priority = kind == 'PRIORITIZATION' and as_object(record.message['data'])['asset'] in assets
                 if identifier_in_state not in observation_ids and not is_priority:
                     continue
             item = {'id': identifier_in_state, 'type': record.message['type'],

@@ -32,10 +32,10 @@ STRATEGOS draws a hard line:
 flowchart LR
     A[Person or AI assistant<br/>proposes intent] -->|structured JSON message| B[Message validation<br/>communication.py]
     B -->|preview, then human authorization| C[Operations journal<br/>operations.py / radar.py]
-    C --> D[Deterministic math core<br/>Decimal, finite checks<br/>__init__.py]
-    C --> E[Treasury<br/>exposure, margin, commitments<br/>treasury*.py]
+    C --> D[Deterministic math core<br/>Decimal, finite checks<br/>calculation.py]
+    C --> E[Treasury<br/>exposure, margin, commitments<br/>treasury.py]
     E --> F[Planning<br/>possibility matrix<br/>remaining goal<br/>distribution]
-    C --> G[(SQLite<br/>BEGIN IMMEDIATE<br/>versioning, backups)]
+    C --> G[(SQLite<br/>named statements<br/>data_access.py)]
     E --> G
     H[Reconciliation<br/>costs, results, tax provision] --> G
     D --> I[Person decides<br/>and executes]
@@ -74,23 +74,42 @@ The demo uses synthetic data only. It shows the math core rejecting bad input, t
 PYTHONPATH=src:tests python -m unittest discover -s tests -v
 ```
 
-The suite is the original test suite of these modules, with synthetic fixtures. GitHub Actions runs it on Python 3.11, 3.12 and 3.13.
+The suite is the original test suite of these modules, with synthetic fixtures. GitHub Actions runs `mypy --strict` and the tests on Python 3.11, 3.12 and 3.13.
+
+```bash
+pip install -e ".[dev]"
+python -m mypy --strict src/strategos
+```
 
 ## Project layout
 
 ```
 src/strategos/
-  __init__.py              deterministic math core
-  calculation_transfer.py  calculation requests and local profiles
-  communication.py         structured-message validation and session state
+  settings.py              app ids, versions, limits, and other constants
+  data_access.py           named, parameterized SQLite statements
+  codec.py                 journal wire encoding
+  json_types.py            checked accessors for decoded JSON
+  calculation_types.py     calculation records and input validators
+  calculation.py           deterministic math (quantity, objective, risk, capital)
+  __init__.py              public calculation API
+  calculation_transfer_types.py, calculation_transfer.py
+                           local profiles and calculation requests
+  communication_types.py, communication.py
+                           message records, validation, and session state
   *.schema.json            message schemas
-  operations.py, radar.py  operations journal on SQLite
-  treasury.py              treasury domain: exposure, margin, commitments
-  treasury_store.py        SQLite financial journal, versioning, backup/restore
-  treasury_integration.py  treasury + operations, planning views
-  reconciliation.py        movements, charges, reported results
-  tax_provision.py         managerial tax provision
-  tariff_profile.py        documented fee estimates
+  radar.py, operations.py  planning and operations journals on SQLite
+  treasury_types.py, treasury.py
+                           treasury records and exposure/margin projections
+  store_types.py, treasury_store.py
+                           financial journal records, versioning, backup/restore
+  reconciliation_types.py, reconciliation.py
+                           movements, charges, reported results
+  tax_types.py, tax_provision.py
+                           managerial tax provision
+  tariff_types.py, tariff_profile.py
+                           documented fee estimates
+  integration_types.py, treasury_integration.py
+                           treasury + operations bridge and planning views
   battle_trail.py, geometry_protocol.py, participation.py, desktop_adapter.py, interactive_proof.py
                            supporting modules kept because the core depends on them
   wire.py                  English wire format and deprecated Portuguese-key compatibility

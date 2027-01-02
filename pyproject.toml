@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "strategos-core"
-version = "0.2.1"
+version = "0.2.2"
 description = "Deterministic, auditable financial math core of STRATEGOS: Decimal arithmetic, structured-message validation, treasury and SQLite persistence."
 readme = "README.md"
 requires-python = ">=3.11"

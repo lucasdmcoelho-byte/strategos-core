@@ -555,10 +555,19 @@ class FinancialStore:
         with self._writing():
             existing = run_query(self._db, 'select_events_4', (account, command)).fetchone()
             if existing is not None:
-                _require(existing[:2] == (kind, body), 'EVENT_CONFLICT', command)
-                self._read(account, existing[2])
-                version = existing[2]
+                stored_kind, stored_body, version = existing
                 assert isinstance(version, int)
+                if stored_kind == 'blocked' and kind in {'reserve', 'amend'}:
+                    decoded = _read_wire(json.loads(stored_body))
+                    _require(isinstance(decoded, tuple) and len(decoded) == 3, 'EVENT_CONFLICT', command)
+                    assert isinstance(decoded, tuple)
+                    original, status_value, reason = decoded
+                    _require(_dump(original) == body and isinstance(status_value, str)
+                             and isinstance(reason, str), 'EVENT_CONFLICT', command)
+                    self._read(account, version)
+                    return BlockedAuthorization(version, RiskDataState(status_value), reason)
+                _require((stored_kind, stored_body) == (kind, body), 'EVENT_CONFLICT', command)
+                self._read(account, version)
                 return version
             state, latest, previous, last_at = self._read(account)
             now = self._clock()

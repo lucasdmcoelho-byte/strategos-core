@@ -16,8 +16,13 @@ import sqlite3
 from .calculation_transfer import synthetic_profile as synthetic_profile
 from .calculation_transfer_types import LocalProfile
 from .communication import (
-    Application as Application, CommunicationError as CommunicationError, RADAR_VERSION as RADAR_VERSION,
-    Session as Session, _check as _check, _time as _time, _SCHEMA as _SCHEMA,
+    Application as Application,
+    CommunicationError as CommunicationError,
+    RADAR_VERSION as RADAR_VERSION,
+    Session as Session,
+    _check as _check,
+    _time as _time,
+    _SCHEMA as _SCHEMA,
 )
 from .communication_types import Preview, ReviewItem
 from .json_types import as_list, as_object, as_text
@@ -141,7 +146,7 @@ class Radar:
         return Session(self.session_id, evidence_ids=self._evidence_ids(), calculator=calculator,
                        wire_version=RADAR_VERSION)
 
-    def _replay_confirmations(self, preview: Preview) -> tuple[()]:
+    def _replay_confirmations(self, preview: Preview) -> tuple[str, ...]:
         if any(item.message is not None and item.message['type'] in _FACTS for item in preview.items):
             raise ValueError('OPERATIONAL_HISTORY: reopen using the operations application.')
         return ()

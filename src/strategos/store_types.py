@@ -11,7 +11,14 @@ from .settings import ZERO as ZERO
 from .tax_provision import project_month as project_month
 from .tax_types import MonthlyProvision as MonthlyProvision, TaxPolicy as TaxPolicy
 from .treasury_types import (
-    Allocation, Evidence, MarginObservation, TreasurySnapshot, _instant, _label, _require, _utc,
+    Allocation as Allocation,
+    Evidence as Evidence,
+    MarginObservation as MarginObservation,
+    TreasurySnapshot as TreasurySnapshot,
+    _instant as _instant,
+    _label as _label,
+    _require as _require,
+    _utc as _utc,
 )
 
 _ATTRS = ('risk', 'margin', 'exposure')

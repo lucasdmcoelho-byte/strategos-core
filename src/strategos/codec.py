@@ -14,7 +14,14 @@ from .reconciliation_types import Charge as Charge, CostComponent as CostCompone
 from .store_types import ExternalLimit as ExternalLimit, Fact as Fact, FactKind as FactKind, Terms as Terms
 from .tax_types import TaxEvidence as TaxEvidence, TaxPolicy as TaxPolicy
 from .treasury_types import (
-    Allocation, Coverage, Evidence, MarginBasis, MarginObservation, MoneyObservation, SessionConfig, Verification,
+    Allocation as Allocation,
+    Coverage as Coverage,
+    Evidence as Evidence,
+    MarginBasis as MarginBasis,
+    MarginObservation as MarginObservation,
+    MoneyObservation as MoneyObservation,
+    SessionConfig as SessionConfig,
+    Verification as Verification,
 )
 
 WireScalar: TypeAlias = None | bool | int | float | str

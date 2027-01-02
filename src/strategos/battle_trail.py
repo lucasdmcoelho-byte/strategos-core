@@ -1,4 +1,6 @@
 """Read-only reconstruction from canonical records, plus append-only operator notes."""
+from __future__ import annotations
+
 from .data_access import run_query as run_query, run_query_many as run_query_many
 
 
@@ -10,6 +12,7 @@ from pathlib import Path
 import sqlite3
 
 from .communication import _decode as _decode
+from .json_types import as_object, as_text
 from .geometry_protocol import geometry as geometry
 from .treasury_store import FinancialStore as FinancialStore, _dump as _dump, _read_wire as _read_wire
 
@@ -20,13 +23,13 @@ NOTE_TYPES = ('Human observation', 'Interpretation', 'Decision', 'Execution',
 FORMAT = 'strategos/trail-query/1'
 
 
-def install(db):
+def install(db: sqlite3.Connection) -> None:
     run_query(db, 'create_battle_notes')
     run_query(db, 'trigger_battle_notes_no_update')
     run_query(db, 'trigger_battle_notes_no_delete')
 
 
-def _instant(value):
+def _instant(value: object) -> datetime | None:
     if value is None:
         return None
     parsed = datetime.fromisoformat(value)
@@ -35,15 +38,15 @@ def _instant(value):
     return parsed
 
 
-def chronological_key(row):
+def chronological_key(row: dict[str, object]) -> tuple[datetime, datetime, object, object, object]:
     fallback = datetime.max.replace(tzinfo=timezone.utc)
     return (_instant(row['occurred_at'] or row['recorded_at'] or row.get('context_at')) or fallback,
             _instant(row['recorded_at']) or fallback, row.get('origin', ''),
             row.get('canonical_order', ()), row['id'])
 
 
-def _entry(origin, identifier, nature, registered, data, *, fact=None, available=None,
-           asset=None, plan=None, revision=None, scenarios=(), corrects=None, refs=()):
+def _entry(origin: str, identifier: object, nature: object, registered: object, data: object, *, fact: object = None, available: object = None,
+           asset: object = None, plan: object = None, revision: object = None, scenarios: object = (), corrects: object = None, refs: object = ()) -> dict[str, object]:
     return dict(id=f'{origin}:{identifier}', origin=origin, record=identifier,
                 nature=nature, asset=asset, plan=plan, revision=revision,
                 scenarios=list(scenarios), occurred_at=fact, available_at=available,
@@ -51,7 +54,7 @@ def _entry(origin, identifier, nature, registered, data, *, fact=None, available
                 data=data)
 
 
-def _operations(db, session):
+def _operations(db: sqlite3.Connection, session: str) -> list[dict[str, object]]:
     scopes = {}
     plans = {}
     evidence = dict(run_query(db, 'select_evidence', (session,)))
@@ -92,7 +95,7 @@ def _operations(db, session):
             yield row | {'sha256_original': digest, 'canonical_order': [batch, position]}
 
 
-def _financial(db, account):
+def _financial(db: sqlite3.Connection, account: str) -> list[dict[str, object]]:
     FinancialStore._bind(db, lambda: datetime.now(timezone.utc))._read(account)
     assets = {}
     financial_session = None
@@ -129,7 +132,7 @@ def _financial(db, account):
             yield row | {'canonical_order': [version, index]}
 
 
-def _entries(db, account, session):
+def _entries(db: sqlite3.Connection, account: str, session: str) -> list[dict[str, object]]:
     operations = list(_operations(db, session))
     by_id = {row['record']: row for row in operations if row['asset']}
     links = {ref: by_id[identifier] for identifier, financial, movement in run_query(db, 'select_integration_fact_events_2', (account,))
@@ -186,7 +189,7 @@ def _entries(db, account, session):
                      corrects=note.get('corrects'), refs=note.get('references', ()))
 
 
-def _movement(operations, geometries):
+def _movement(operations: list[dict[str, object]], geometries: list[dict[str, object]]) -> list[dict[str, object]]:
     """Derive movement at registration, without applying references retroactively."""
     plans, bases, observations = {}, {}, {}
     for row in sorted(operations + geometries, key=lambda item: _instant(item['recorded_at'])):
@@ -244,8 +247,8 @@ def _movement(operations, geometries):
                              'context_at': registered}
 
 
-def query(db, session, *, asset=None, plan=None, scenario=None, nature=None, selected=None,
-          day=None, known_at=None, zone=timezone.utc, limit=200):
+def query(db: sqlite3.Connection, session: str, *, asset: str | None = None, plan: str | None = None, scenario: str | None = None, nature: str | None = None, selected: object = None,
+          day: str | None = None, known_at: str | None = None, zone: object = timezone.utc, limit: int = 200) -> dict[str, object]:
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError('The limit must be between 1 and 1,000 records.')
     binding = run_query(db, 'select_integration_accounts', (session,)).fetchone()
@@ -285,8 +288,8 @@ def query(db, session, *, asset=None, plan=None, scenario=None, nature=None, sel
     return result
 
 
-def read_context(database, session, *, asset=None, plan=None, scenario=None, nature=None,
-                 selected=None, day=None, known_at=None, zone=timezone.utc, limit=100):
+def read_context(database: str | Path, session: str, *, asset: str | None = None, plan: str | None = None, scenario: str | None = None, nature: str | None = None,
+                 selected: object = None, day: str | None = None, known_at: str | None = None, zone: object = timezone.utc, limit: int = 100) -> dict[str, object]:
     """Open a scoped context extract without creating or modifying any table."""
     if not any((asset, plan, nature, selected)):
         raise ValueError('A consulta externa exige asset, plan, nature ou registros selecionados.')
@@ -300,8 +303,8 @@ def read_context(database, session, *, asset=None, plan=None, scenario=None, nat
         db.close()
 
 
-def append_note(db, session, identifier, registered, nature, text, *, reference=None, corrects=None,
-                fact=None, available=None, evidence=None, assets=()):
+def append_note(db: sqlite3.Connection, session: str, identifier: str, registered: str, nature: str, text: str, *, reference: str | None = None, corrects: str | None = None,
+                fact: str | None = None, available: str | None = None, evidence: dict[str, object] | None = None, assets: tuple[str, ...] = ()) -> dict[str, object]:
     if nature not in (*NOTE_TYPES, 'FINANCIAL_BLOCK') or not text.strip():
         raise ValueError('Select the nature and write the observation.')
     fact_time, available_time, registration = map(_instant, (fact, available, registered))
